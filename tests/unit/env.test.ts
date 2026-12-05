@@ -3,7 +3,8 @@ import { mkdtemp, mkdir, writeFile, chmod } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { findClaude, checkEnvironment } from '../../src/main/env/check'
-import { resolveRuntime, ensureChromium } from '../../src/main/env/runtime'
+import { resolveRuntime, ensureChromium, hasChromium } from '../../src/main/env/runtime'
+import type { ExecOpts } from '../../src/main/env/exec'
 import { buildEnv } from '../../src/main/runner/workdir'
 
 let base: string, bin: string
@@ -46,7 +47,10 @@ describe('findClaude', () => {
 })
 
 describe('checkEnvironment', () => {
-  const run = (p: string) => checkEnvironment({ runtime: { electron: process.execPath }, findOpts: { env: env(), platform: 'linux', home: nohome() }, claudePath: p } as never)
+  type CheckOpts = Parameters<typeof checkEnvironment>[0]
+  const run = (p: string, extra: Partial<CheckOpts> = {}) => checkEnvironment({
+    runtime: { electron: process.execPath }, findOpts: { env: env(), platform: 'linux', home: nohome() }, claudePath: p, ...extra,
+  })
   it('reports version', async () => {
     const p = await fakeClaude(`if [ "$1" = "--version" ]; then echo "2.1.0 (Claude Code)"; else echo '{"result":"OK","is_error":false}'; fi`)
     const r = await run(p)
@@ -66,8 +70,47 @@ describe('checkEnvironment', () => {
   })
   it('reports chromium/python/ffmpeg booleans', async () => {
     const p = await fakeClaude(`echo 1.0`)
-    const r = await checkEnvironment({ runtime: { python: process.execPath, ffmpeg: join(base, 'nope'), chromium: undefined }, claudePath: p } as never)
+    const r = await run(p, { runtime: { python: process.execPath, ffmpeg: join(base, 'nope'), browsersPath: join(base, 'nobrowsers') } })
     expect(r).toMatchObject({ python: true, ffmpeg: false, chromium: false })
+  })
+  it('chromium true when browsersPath has a complete install', async () => {
+    const p = await fakeClaude(`echo 1.0`)
+    const bp = join(base, 'browsers'); await mkdir(join(bp, 'chromium-1200'), { recursive: true })
+    await writeFile(join(bp, 'chromium-1200', 'INSTALLATION_COMPLETE'), '')
+    expect((await run(p, { runtime: { browsersPath: bp } })).chromium).toBe(true)
+  })
+  it('chromium false when install is interrupted (no marker)', async () => {
+    const p = await fakeClaude(`echo 1.0`)
+    const bp = join(base, 'browsers'); await mkdir(join(bp, 'chromium-1200'), { recursive: true })
+    expect((await run(p, { runtime: { browsersPath: bp } })).chromium).toBe(false)
+  })
+  it('reports path null for a non-existent claude and does not probe', async () => {
+    let called = false
+    const r = await run(join(base, 'missing', 'claude'), { exec: async () => { called = true; return { code: 0 } } })
+    expect(r.claude.path).toBeNull(); expect(called).toBe(false)
+  })
+  it('reports path null for a non-executable claude', async () => {
+    const p = join(bin, 'claude'); await writeFile(p, '#!/bin/sh\n'); await chmod(p, 0o644)
+    let called = false
+    const r = await run(p, { exec: async () => { called = true; return { code: 0 } } })
+    expect(r.claude.path).toBeNull(); expect(called).toBe(false)
+  })
+  it('loggedIn unknown when the probe times out', async () => {
+    const p = await fakeClaude(`if [ "$1" = "--version" ]; then echo 1.0; else exec /bin/sleep 5; fi`)
+    const r = await run(p, { probeTimeoutMs: 200 })
+    expect(r.claude.version).toBe('1.0'); expect(r.claude.loggedIn).toBe('unknown')
+  })
+  it('finds claude via PATH without explicit claudePath', async () => {
+    await fakeClaude(`if [ "$1" = "--version" ]; then echo 3.0; else echo '{"is_error":false,"result":"OK"}'; fi`)
+    const r = await checkEnvironment({ runtime: {}, findOpts: { env: env(), platform: 'linux', home: nohome() } })
+    expect(r.claude).toMatchObject({ path: join(bin, 'claude'), version: '3.0', loggedIn: true })
+  })
+  it('spawn env has a single PATH key, replaced by the override', async () => {
+    const p = await fakeClaude('')
+    const seen: NodeJS.ProcessEnv[] = []
+    await run(p, { findOpts: { env: { Path: bin }, platform: 'linux', home: nohome() }, exec: async (_c, _a, o: ExecOpts) => { seen.push(o.env ?? {}); return { code: 0 } } })
+    const keys = Object.keys(seen[0]).filter(k => k.toLowerCase() === 'path')
+    expect(keys).toHaveLength(1); expect(seen[0][keys[0]]).toBe(bin)
   })
 })
 
@@ -91,9 +134,24 @@ describe('resolveRuntime', () => {
   })
 })
 
+describe('hasChromium', () => {
+  it('false for missing/undefined dir', async () => {
+    expect(await hasChromium(undefined)).toBe(false)
+    expect(await hasChromium(join(base, 'nope'))).toBe(false)
+  })
+  it('requires INSTALLATION_COMPLETE in a chromium-* dir', async () => {
+    await mkdir(join(base, 'b', 'chromium-1'), { recursive: true })
+    await mkdir(join(base, 'b', 'ffmpeg-2'), { recursive: true }); await writeFile(join(base, 'b', 'ffmpeg-2', 'INSTALLATION_COMPLETE'), '')
+    expect(await hasChromium(join(base, 'b'))).toBe(false)
+    await writeFile(join(base, 'b', 'chromium-1', 'INSTALLATION_COMPLETE'), '')
+    expect(await hasChromium(join(base, 'b'))).toBe(true)
+  })
+})
+
 describe('ensureChromium', () => {
   it('returns existing dir without installing', async () => {
     await mkdir(join(base, 'browsers', 'chromium-1234'), { recursive: true })
+    await writeFile(join(base, 'browsers', 'chromium-1234', 'INSTALLATION_COMPLETE'), '')
     let called = false
     const dir = await ensureChromium({ userData: base, runtime: { claude: 'c', electron: 'e', nodePath: '/n' }, exec: async () => { called = true; return { code: 0 } } })
     expect(dir).toBe(join(base, 'browsers')); expect(called).toBe(false)
@@ -108,6 +166,18 @@ describe('ensureChromium', () => {
     expect(call.cmd).toBe('/e'); expect(call.args).toEqual([join('/n', 'playwright-core', 'cli.js'), 'install', 'chromium'])
     expect(call.o.env).toMatchObject({ ELECTRON_RUN_AS_NODE: '1', PLAYWRIGHT_BROWSERS_PATH: join(base, 'browsers') })
     expect(seen).toEqual(['Downloading 10%'])
+  })
+  it('re-installs when chromium dir lacks the completion marker', async () => {
+    await mkdir(join(base, 'browsers', 'chromium-1234'), { recursive: true })
+    let called = false
+    await ensureChromium({ userData: base, runtime: { claude: 'c', electron: 'e', nodePath: '/n' }, exec: async () => { called = true; return { code: 0 } } })
+    expect(called).toBe(true)
+  })
+  it('passes a 15 minute timeout and rejects when it fires', async () => {
+    let t: number | undefined
+    await expect(ensureChromium({ userData: base, runtime: { claude: 'c', electron: 'e', nodePath: '/n' },
+      exec: async (_c, _a, o) => { t = o.timeoutMs; return { code: null, timedOut: true } } })).rejects.toThrow('chromium_install_failed')
+    expect(t).toBe(15 * 60_000)
   })
   it('ensureChromium rejects on non-zero exit', async () => {
     await expect(ensureChromium({ userData: base, runtime: { claude: 'c', electron: 'e', nodePath: '/n' }, exec: async () => ({ code: 1 }) }))

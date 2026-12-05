@@ -3,6 +3,7 @@ import { delimiter, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { RuntimePaths } from '../runner/runtime-types'
 import { defaultExec, type Exec } from './exec'
+import { hasChromium } from './runtime'
 
 export interface FindOpts { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; home?: string }
 
@@ -78,16 +79,23 @@ export async function checkEnvironment(opts: {
   let path: string | null = opts.claudePath ?? rt.claude ?? null
   let cmdOnly = false
   if (!path) { const f = await search(opts.findOpts ?? {}); path = f.path; cmdOnly = f.cmdOnly }
+  if (path && !(await isExec(path, opts.findOpts?.platform ?? process.platform))) path = null
   const exists = async (p?: string) => !!p && (await isFile(p))
   const out: EnvStatus = {
     claude: { path, loggedIn: 'unknown' },
-    chromium: await exists(rt.chromium),
+    chromium: await hasChromium(rt.browsersPath),
     python: await exists(rt.python),
     ffmpeg: await exists(rt.ffmpeg),
   }
   if (cmdOnly) out.claude.cmdOnly = true
   if (!path) return out
-  const env = { ...process.env, ...(opts.findOpts?.env ?? {}) }
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  const override = opts.findOpts?.env
+  const overKey = override && Object.keys(override).find(k => k.toLowerCase() === 'path')
+  if (override && overKey) {
+    for (const k of Object.keys(env)) if (k.toLowerCase() === 'path') delete env[k]
+    env[overKey] = override[overKey]
+  }
   const v = await exec(path, ['--version'], { env, timeoutMs: 15_000 })
   const line = v.stdout?.split(/\r?\n/).find(l => l.trim())
   if (v.code === 0 && line) out.claude.version = line.trim()

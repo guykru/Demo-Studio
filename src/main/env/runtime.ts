@@ -1,4 +1,5 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync } from 'node:fs'
+import { readdir, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { delimiter, join } from 'node:path'
 import type { RuntimePaths } from '../runner/runtime-types'
@@ -48,19 +49,34 @@ export function resolveRuntime(o: ResolveOpts): RuntimePaths {
   return { claude: o.claude, electron: o.execPath, python, ffmpeg, chromium: undefined, nodePath, browsersPath: join(o.userData, 'browsers') }
 }
 
+/** True when browsersPath holds a chromium-* dir with Playwright's INSTALLATION_COMPLETE marker. */
+export async function hasChromium(browsersPath?: string): Promise<boolean> {
+  if (!browsersPath) return false
+  try {
+    for (const n of await readdir(browsersPath)) {
+      if (!n.startsWith('chromium-')) continue
+      try { if ((await stat(join(browsersPath, n, 'INSTALLATION_COMPLETE'))).isFile()) return true } catch { /* incomplete */ }
+    }
+  } catch { /* dir missing */ }
+  return false
+}
+
+const CHROMIUM_INSTALL_TIMEOUT_MS = 15 * 60_000
+
 export async function ensureChromium(opts: {
   userData: string; runtime: RuntimePaths | Partial<RuntimePaths>
   onProgress?: (line: string) => void; exec?: Exec
 }): Promise<string> {
   const dir = join(opts.userData, 'browsers')
-  try { if (readdirSync(dir).some(n => n.startsWith('chromium-'))) return dir } catch { /* not there yet */ }
+  if (await hasChromium(dir)) return dir
   const rt = opts.runtime
   if (!rt.electron || !rt.nodePath) throw new Error('chromium_install_failed')
   const exec = opts.exec ?? defaultExec
   const res = await exec(rt.electron, [join(rt.nodePath, 'playwright-core', 'cli.js'), 'install', 'chromium'], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PLAYWRIGHT_BROWSERS_PATH: dir },
     onLine: l => opts.onProgress?.(l),
+    timeoutMs: CHROMIUM_INSTALL_TIMEOUT_MS,
   })
-  if (res.code !== 0) throw new Error('chromium_install_failed')
+  if (res.timedOut || res.code !== 0) throw new Error('chromium_install_failed')
   return dir
 }
