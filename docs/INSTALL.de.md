@@ -30,6 +30,13 @@ Welchen Chip Ihr Mac hat, zeigt das Apple-Menü unter "Über diesen Mac".
    2. **Systemeinstellungen → Datenschutz & Sicherheit** öffnen und nach unten scrollen.
    3. Beim Hinweis zu "Demo Studio" auf **Trotzdem öffnen** klicken und mit Ihrem Mac-Passwort bestätigen.
 4. Ab dem zweiten Start öffnet sich die App ganz normal.
+5. Meldet macOS **"Demo Studio" ist beschädigt und kann nicht geöffnet werden** und bietet in Datenschutz & Sicherheit kein **Trotzdem öffnen** an, das Download-Kennzeichen entfernen. Dazu das Programm **Terminal** öffnen, diese Zeile einfügen und mit Enter bestätigen:
+
+   ```
+   xattr -cr "/Applications/Demo Studio.app"
+   ```
+
+   Danach Demo Studio normal starten.
 
 ## Windows
 
@@ -50,5 +57,6 @@ Sind alle Schritte grün, zeigt die App die Bibliothek und Sie können den erste
 
 ## Probleme
 
-- "Demo Studio ist beschädigt" oder die App öffnet sich nicht (macOS): Schritt 3 oben (Datenschutz & Sicherheit) durchgehen.
+- Die App öffnet sich nicht (macOS): Schritt 3 oben (Datenschutz & Sicherheit) durchgehen.
+- "Demo Studio ist beschädigt" (macOS): Schritt 5 oben (`xattr -cr "/Applications/Demo Studio.app"` im Terminal).
 - Einrichtung bleibt bei Claude Code hängen: Terminal öffnen, `claude --version` ausführen. Kommt eine Fehlermeldung, Claude Code neu installieren.

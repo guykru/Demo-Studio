@@ -11,10 +11,15 @@ extraResources:
     to: python
     filter:
       - "**/*"
+# Everything the skill loads through NODE_PATH (<resources>/app.asar.unpacked/node_modules) must be unpacked:
+# read_video.mjs does require('playwright').
 asarUnpack:
   - node_modules/ffmpeg-static/**
+  - node_modules/playwright/**
   - node_modules/playwright-core/**
-# Unsigned on purpose (team release, see docs/INSTALL.de.md).
+# No Developer ID (team release, see docs/INSTALL.de.md). electron-builder's own signing stays off;
+# scripts/after-pack.cjs ad-hoc signs the .app so Apple Silicon does not report it as damaged.
+afterPack: ./scripts/after-pack.cjs
 mac:
   identity: null
   notarize: false

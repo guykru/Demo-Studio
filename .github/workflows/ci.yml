@@ -50,18 +50,23 @@ jobs:
             dist: dist:mac
             builder_args: --arm64
             app: dist/mac-arm64/Demo Studio.app/Contents/MacOS/Demo Studio
+            bundle: dist/mac-arm64/Demo Studio.app
+            unpacked: dist/mac-arm64/Demo Studio.app/Contents/Resources/app.asar.unpacked/node_modules
             installer: dist/*-arm64.dmg
           - name: mac-x64
             os: macos-15-intel
             dist: dist:mac
             builder_args: --x64
             app: dist/mac/Demo Studio.app/Contents/MacOS/Demo Studio
+            bundle: dist/mac/Demo Studio.app
+            unpacked: dist/mac/Demo Studio.app/Contents/Resources/app.asar.unpacked/node_modules
             installer: dist/*-x64.dmg
           - name: win-x64
             os: windows-latest
             dist: dist:win
             builder_args: --x64
             app: dist/win-unpacked/Demo Studio.exe
+            unpacked: dist/win-unpacked/resources/app.asar.unpacked/node_modules
             installer: dist/*.exe
     runs-on: ${{ matrix.os }}
     defaults:
@@ -97,6 +102,19 @@ jobs:
         run: npm run fetch-python
       - name: Build installer
         run: npm run ${{ matrix.dist }} -- ${{ matrix.builder_args }} --publish never
+      - name: Runtime contract of the packaged app (the skill's require('playwright') via NODE_PATH)
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
+          NODE_PATH: ${{ github.workspace }}/${{ matrix.unpacked }}
+        # Run outside the checkout so the repo's own node_modules cannot satisfy the require.
+        run: |
+          cd "$RUNNER_TEMP"
+          "${{ github.workspace }}/${{ matrix.app }}" -e "const p = require.resolve('playwright'); require('playwright'); if (!/app\.asar\.unpacked/.test(p)) throw new Error('resolved outside the app: ' + p); console.log('playwright ok', p)"
+      - name: Verify ad-hoc signature (macOS)
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          codesign --verify --deep --strict --verbose=2 "${{ matrix.bundle }}"
+          codesign -dv "${{ matrix.bundle }}" 2>&1 | grep -E 'Signature=adhoc'
       - name: Smoke test packaged app
         env:
           DS_APP_PATH: ${{ github.workspace }}/${{ matrix.app }}
