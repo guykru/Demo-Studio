@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, writeFile, readFile, chmod } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ClaudeRunner } from '../../src/main/runner/runner'
@@ -130,7 +131,7 @@ describe('ClaudeRunner', () => {
     const calls = (await readFile(log, 'utf8')).trim().split('\n').map(l => JSON.parse(l))
     expect(calls).toHaveLength(2)
     expect(calls[1].cwd).toBe(calls[0].cwd)
-    expect(calls[1].cwd).toBe(join(jobsRoot, orig.id))
+    expect(calls[1].cwd).toBe(realpathSync(join(jobsRoot, orig.id))) // macOS: /var -> /private/var
     expect(calls[1].args).toContain('--resume')
   })
   it('falls back to a fresh run when the resumed session is not found', async () => {
