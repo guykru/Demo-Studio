@@ -134,7 +134,8 @@ describe('ClaudeRunner', () => {
     const calls = (await readFile(log, 'utf8')).trim().split('\n').map(l => JSON.parse(l))
     expect(calls).toHaveLength(2)
     expect(calls[1].cwd).toBe(calls[0].cwd)
-    expect(calls[1].cwd).toBe(realpathSync(join(jobsRoot, orig.id))) // macOS: /var -> /private/var
+    // canonical form on both sides: macOS /var -> /private/var, Windows 8.3 names (RUNNER~1 -> runneradmin)
+    expect(realpathSync.native(calls[1].cwd)).toBe(realpathSync.native(join(jobsRoot, orig.id)))
     expect(calls[1].args).toContain('--resume')
   })
   it('falls back to a fresh run when the resumed session is not found', async () => {
