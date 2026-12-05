@@ -1,0 +1,15 @@
+appId: ch.demostudio.app
+productName: Demo Studio
+directories:
+  output: dist
+files:
+  - out/**
+extraResources:
+  - from: resources/skill
+    to: skill
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+win:
+  target: nsis

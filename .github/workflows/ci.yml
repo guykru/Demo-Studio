@@ -1,0 +1,27 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      HAS_SKILL_KEY: ${{ secrets.SKILL_DEPLOY_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout skill repo
+        if: ${{ env.HAS_SKILL_KEY == 'true' }}
+        uses: actions/checkout@v4
+        with:
+          repository: guykru/demo-from-video
+          ref: main
+          ssh-key: ${{ secrets.SKILL_DEPLOY_KEY }}
+          path: demo-from-video
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test

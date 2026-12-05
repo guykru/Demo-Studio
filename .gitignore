@@ -3,3 +3,6 @@ node_modules/
 out/
 dist/
 resources/skill/
+test-results/
+playwright-report/
+*.log
