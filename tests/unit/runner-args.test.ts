@@ -30,6 +30,7 @@ describe('buildClaudeArgs', () => {
     expect(a.slice(2, 4)).toEqual(['--output-format', 'stream-json'])
     expect(a[a.indexOf('--allowedTools') + 1]).toBe(ALLOWED)
     expect(a[a.indexOf('--permission-mode') + 1]).toBe('acceptEdits')
+    expect(a[a.indexOf('--model') + 1]).toBe('sonnet')
     expect(a).not.toContain('--permission-prompts')
   })
   it('allows the subagent tool (Agent, and its older name Task) for the parallel fact-check', () => {
