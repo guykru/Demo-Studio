@@ -11,12 +11,22 @@ extraResources:
     to: python
     filter:
       - "**/*"
-mac:
-  target:
-    - target: dmg
-      arch: [arm64, x64]
-win:
-  target: nsis
 asarUnpack:
   - node_modules/ffmpeg-static/**
   - node_modules/playwright-core/**
+# Unsigned on purpose (team release, see docs/INSTALL.de.md).
+mac:
+  identity: null
+  notarize: false
+  target:
+    - target: dmg
+      arch: [arm64, x64]   # CI overrides with --arm64 / --x64: ffmpeg-static ships only the host-arch binary
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+dmg:
+  sign: false
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  signAndEditExecutable: false
+  artifactName: "${productName} Setup ${version}.${ext}"

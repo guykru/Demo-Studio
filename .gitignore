@@ -6,3 +6,4 @@ resources/skill/
 test-results/
 playwright-report/
 *.log
+resources/python/

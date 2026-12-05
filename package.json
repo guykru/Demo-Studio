@@ -15,8 +15,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "npm run build && playwright test",
-    "dist:mac": "npm run build && electron-builder --mac",
-    "dist:win": "npm run build && electron-builder --win"
+    "fetch-python": "node scripts/fetch-python.mjs --fetch",
+    "dist:mac": "npm run build && node scripts/fetch-python.mjs --check && electron-builder --mac",
+    "dist:win": "npm run build && node scripts/fetch-python.mjs --check && electron-builder --win"
   },
   "dependencies": {
     "ffmpeg-static": "^5.2.0",
