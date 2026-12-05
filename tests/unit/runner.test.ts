@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, mkdir, writeFile, readFile, chmod } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import { ClaudeRunner } from '../../src/main/runner/runner'
 import { JobQueue } from '../../src/main/queue/queue'
 import { LibraryStore } from '../../src/main/library/store'
 import type { Job } from '../../src/shared/types'
+import { nodeExecutable, prepareNodeExecutables } from '../helpers/fake-exe'
 
 const here = __dirname
 const FAKE = join(here, '../fixtures/fake-claude.mjs')
@@ -15,13 +16,13 @@ const fixture = (n: string) => join(here, '../fixtures/stream', `${n}.jsonl`)
 let base: string, jobsRoot: string, libRoot: string, skill: string, wrapper: string
 let queue: JobQueue, runner: ClaudeRunner
 
+beforeAll(prepareNodeExecutables, 120_000)
 beforeEach(async () => {
   base = await mkdtemp(join(tmpdir(), 'rn-'))
   jobsRoot = join(base, 'Jürg Müller', 'jobs'); libRoot = join(base, 'lib')
   skill = join(base, 'skill'); await mkdir(skill); await writeFile(join(skill, 'SKILL.md'), 's')
-  wrapper = join(base, 'fake claude.sh')
-  await writeFile(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`)
-  await chmod(wrapper, 0o755)
+  // Spawned like the real claude (shell:false): a sh wrapper on POSIX, a launcher .exe on Windows.
+  wrapper = await nodeExecutable(base, 'fake claude', FAKE)
   queue = new JobQueue(join(base, 'jobs.json'))
   runner = mk()
 })
@@ -39,6 +40,7 @@ const clear = () => { for (const k of Object.keys(process.env)) if (k.startsWith
 const get = (j: Job) => queue.list().find(x => x.id === j.id)!
 const alive = (pid: number) => {
   try { process.kill(pid, 0) } catch { return false }
+  if (process.platform === 'win32') return true // no zombies (and no ps) on Windows: kill(pid, 0) is authoritative
   try { return !execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).trim().startsWith('Z') } catch { return false } // zombies count as dead
 }
 const envSnap = { ...process.env }
@@ -63,7 +65,8 @@ describe('ClaudeRunner', () => {
     const rec = JSON.parse(await readFile(join(base, 'args.json'), 'utf8'))
     expect(rec.cwd).toContain('Jürg Müller')
     expect(rec.args[0]).toBe('-p'); expect(rec.env.DEMO_STUDIO).toBe('1')
-    expect(rec.env.PATH.startsWith(join(jobsRoot, job.id, 'bin'))).toBe(true)
+    const pathKey = Object.keys(rec.env).find(k => k.toLowerCase() === 'path')! // "Path" on Windows
+    expect(rec.env[pathKey].startsWith(join(jobsRoot, job.id, 'bin'))).toBe(true)
   })
   it('result without output/result.json → failed with reason "Keine Demo erzeugt"', async () => {
     clear(); withEnv({ FAKE_FIXTURE: fixture('ok') })
@@ -189,7 +192,8 @@ describe('ClaudeRunner', () => {
     expect(calls).toEqual([['taskkill', ['/pid', String(pid), '/T']]])
     expect(await f).toMatchObject({ state: 'cancelled' })
     expect(calls).toEqual([['taskkill', ['/pid', String(pid), '/T']], ['taskkill', ['/pid', String(pid), '/T', '/F']]])
-    process.kill(Number(await readFile(pidFile, 'utf8')), 'SIGKILL')
+    // cleanup: the fake's child survives a plain kill of the fake on POSIX (on Windows it already ended with it)
+    try { process.kill(Number(await readFile(pidFile, 'utf8')), 'SIGKILL') } catch { /* already gone */ }
   })
   it('win32 cancel still runs the forced kill once when the child exits early', async () => {
     clear()

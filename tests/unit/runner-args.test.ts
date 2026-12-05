@@ -66,10 +66,17 @@ describe('workdir', () => {
     expect(await readFile(join(wd, 'output/report.md'), 'utf8')).toBe('R')
     expect((await stat(join(wd, 'working'))).isDirectory()).toBe(true)
     expect(await readFile(join(wd, 'bin/node'), 'utf8')).toBe('#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "/opt/El ectron/electron" "$@"')
-    expect((await stat(join(wd, 'bin/node'))).mode & 0o777).toBe(0o755)
     expect(await readFile(join(wd, 'bin/python3'), 'utf8')).toContain('exec "/usr/bin/python3" "$@"')
     expect(await readFile(join(wd, 'bin/python'), 'utf8')).toContain('exec "/usr/bin/python3" "$@"')
     expect(await readFile(join(wd, 'bin/ffmpeg'), 'utf8')).toContain('exec "/usr/bin/ffmpeg" "$@"')
+  })
+  // Mode bits are POSIX-only (chmod cannot set an exec bit on Windows); there Git Bash runs the
+  // shebang shims without one and cmd uses the .cmd shims (see the win32 shim tests).
+  it.skipIf(process.platform === 'win32')('makes the sh shims executable on posix', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'wd-'))
+    const skill = join(base, 'skill'); await mkdir(skill); await writeFile(join(skill, 'SKILL.md'), 's')
+    const wd = await prepareWorkdir(job(), skill, join(base, 'jobs'), { claude: 'c', electron: '/e', python: '/p', ffmpeg: '/f' }, undefined, 'linux')
+    for (const n of ['node', 'python', 'python3', 'ffmpeg']) expect((await stat(join(wd, 'bin', n))).mode & 0o777).toBe(0o755)
   })
   it('skips python/ffmpeg shims when not configured and writes .cmd on win32', async () => {
     const base = await mkdtemp(join(tmpdir(), 'wd-'))
@@ -87,7 +94,7 @@ describe('workdir', () => {
   it('builds env without touching credentials', () => {
     const base = { PATH: '/usr/bin', ANTHROPIC_API_KEY: 'mine', HOME: '/h' }
     const env = buildEnv('/w', { claude: 'c', electron: '/e', python: '/p', ffmpeg: '/f', chromium: '/ch', nodePath: '/nm' }, base, ':')
-    expect(env.PATH).toBe('/w/bin:/usr/bin')
+    expect(env.PATH).toBe(join('/w', 'bin') + ':/usr/bin')
     expect(env).toMatchObject({ DEMO_STUDIO: '1', DS_WORKDIR: '/w', DS_NODE: '/e', DS_PYTHON: '/p', DS_FFMPEG: '/f', DS_CHROMIUM: '/ch', NODE_PATH: '/nm', ANTHROPIC_API_KEY: 'mine' })
     const e2 = buildEnv('/w', { claude: 'c', electron: '/e' }, { PATH: 'x' }, ':')
     expect(e2.DS_PYTHON).toBeUndefined(); expect(e2.NODE_PATH).toBeUndefined(); expect(e2.PLAYWRIGHT_BROWSERS_PATH).toBeUndefined()

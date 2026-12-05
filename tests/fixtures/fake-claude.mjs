@@ -12,7 +12,7 @@ if (e.FAKE_RESUME_NOT_FOUND && process.argv.includes('--resume')) {
 }
 if (e.FAKE_IGNORE_SIGINT) process.on('SIGINT', () => {})
 if (e.FAKE_CHILD_PID_FILE) {
-  const c = spawn('sleep', ['60'], { stdio: 'ignore' })
+  const c = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' }) // no `sleep` on Windows
   writeFileSync(e.FAKE_CHILD_PID_FILE, String(c.pid))
 }
 if (e.FAKE_GRANDCHILD_PID_FILE) {
