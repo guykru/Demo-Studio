@@ -65,5 +65,6 @@ export function buildEnv(
   if (rt.ffmpeg) env.DS_FFMPEG = rt.ffmpeg
   if (rt.chromium) env.DS_CHROMIUM = rt.chromium
   if (rt.nodePath) env.NODE_PATH = rt.nodePath
+  if (rt.browsersPath) env.PLAYWRIGHT_BROWSERS_PATH = rt.browsersPath
   return env
 }

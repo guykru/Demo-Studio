@@ -5,4 +5,5 @@ export interface RuntimePaths {
   ffmpeg?: string
   chromium?: string
   nodePath?: string
+  browsersPath?: string
 }
