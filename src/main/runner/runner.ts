@@ -119,7 +119,7 @@ export class ClaudeRunner extends EventEmitter {
     if (run.cancelled) return void this.finish(run, run.cancelState ?? 'cancelled')
     if (closed.err) return void this.finish(run, 'failed', trimErr(closed.err.message))
 
-    const state = mapResult(events)
+    const state = mapResult(events, stderr)
     const result = [...events].reverse().find((e): e is Extract<StreamEvent, { type: 'result' }> => e.type === 'result')
     const text = trimErr(result?.text || stderr || `claude beendet (Code ${closed.code})`)
     if (state !== 'done') return void this.finish(run, state, text)
@@ -140,7 +140,7 @@ export class ClaudeRunner extends EventEmitter {
     const { queue, runtime } = this.opts
     const id = run.job.id
     const sp = this.opts.spawn ?? nodeSpawn
-    const child = sp(runtime.claude, buildClaudeArgs(run.job), {
+    const child = sp(runtime.claude, buildClaudeArgs(run.job, { permissionPrompts: runtime.permissionPrompts === true }), {
       cwd: wd, env: buildEnv(wd, runtime, process.env), shell: false,
       detached: this.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     })

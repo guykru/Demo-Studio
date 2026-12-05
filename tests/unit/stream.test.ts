@@ -44,4 +44,12 @@ describe('mapResult', () => {
     expect(mapResult([{ type: 'retry', error: 'authentication_failed' }, { type: 'result', ok: true, text: 'x' }])).toBe('needs_login')
     expect(mapResult([{ type: 'result', ok: false, text: 'usage limit reached' }])).toBe('paused_limit')
   })
+  it('maps expired OAuth session (result text or stderr) to needs_login', () => {
+    const msg = 'Failed to authenticate: OAuth session expired and could not be refreshed'
+    expect(mapResult([{ type: 'result', ok: false, text: msg }])).toBe('needs_login')
+    expect(mapResult([], msg)).toBe('needs_login')
+    expect(mapResult([], 'API Error: 401 Unauthorized')).toBe('needs_login')
+    expect(mapResult([], 'some other crash')).toBe('failed')
+    expect(mapResult([{ type: 'result', ok: true, text: 'done' }], msg)).toBe('done')
+  })
 })

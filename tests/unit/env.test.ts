@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { mkdtemp, mkdir, writeFile, chmod } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findClaude, checkEnvironment } from '../../src/main/env/check'
+import { findClaude, checkEnvironment, supportsPermissionPrompts } from '../../src/main/env/check'
 import { resolveRuntime, ensureChromium, hasChromium } from '../../src/main/env/runtime'
 import type { ExecOpts } from '../../src/main/env/exec'
 import { buildEnv } from '../../src/main/runner/workdir'
@@ -76,6 +76,10 @@ describe('checkEnvironment', () => {
   })
   it('loggedIn false on auth error json', async () => {
     const p = await fakeClaude({ version: '1.0', probe: '{"is_error":true,"result":"Invalid API key · Please run /login"}' })
+    expect((await run(p)).claude.loggedIn).toBe(false)
+  })
+  it('loggedIn false when the probe prints a non-JSON OAuth error', async () => {
+    const p = await fakeClaude({ version: '1.0', probe: 'Failed to authenticate: OAuth session expired and could not be refreshed' })
     expect((await run(p)).claude.loggedIn).toBe(false)
   })
   it('loggedIn true on ok json', async () => {
@@ -208,5 +212,19 @@ describe('buildEnv browsersPath', () => {
   it('sets PLAYWRIGHT_BROWSERS_PATH when present', () => {
     expect(buildEnv('/w', { claude: 'c', electron: 'e', browsersPath: '/b' }, {}).PLAYWRIGHT_BROWSERS_PATH).toBe('/b')
     expect(buildEnv('/w', { claude: 'c', electron: 'e' }, {}).PLAYWRIGHT_BROWSERS_PATH).toBeUndefined()
+  })
+})
+
+describe('supportsPermissionPrompts', () => {
+  const fake = (code: number | null, stdout: string) => async () => ({ code, stdout })
+  it('true when help lists the flag (Claude Code v2.1.259+)', async () => {
+    expect(await supportsPermissionPrompts('claude', fake(0, '  --permission-prompts <who>  Set who answers...\n'))).toBe(true)
+  })
+  it('false for an older claude whose help lacks it', async () => {
+    expect(await supportsPermissionPrompts('claude', fake(0, '  --permission-mode <mode>\n  --permission-prompt-tool <tool>\n'))).toBe(false)
+  })
+  it('false when help fails or no claude', async () => {
+    expect(await supportsPermissionPrompts('claude', fake(1, '--permission-prompts'))).toBe(false)
+    expect(await supportsPermissionPrompts('', fake(0, '--permission-prompts'))).toBe(false)
   })
 })

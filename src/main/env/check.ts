@@ -6,6 +6,7 @@ import type { EnvStatus } from '../../shared/types'
 export type { EnvStatus }
 import { defaultExec, type Exec } from './exec'
 import { hasChromium } from './runtime'
+import { AUTH_RE } from '../runner/stream'
 
 export interface FindOpts { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; home?: string }
 
@@ -59,7 +60,6 @@ export async function findClaudeDiagnostics(opts: FindOpts = {}): Promise<{ path
 }
 
 
-const AUTH_RE = /not logged in|please run \/login|invalid api key|authentication/i
 const PROBE_TIMEOUT_MS = 60_000
 
 export async function checkEnvironment(opts: {
@@ -95,18 +95,26 @@ export async function checkEnvironment(opts: {
   const v = await exec(path, ['--version'], { env, timeoutMs: 15_000 })
   const line = v.stdout?.split(/\r?\n/).find(l => l.trim())
   if (v.code === 0 && line) out.claude.version = line.trim()
+  const lines: string[] = []
   const p = await exec(path, ['-p', 'Antworte nur mit OK', '--output-format', 'json', '--max-turns', '1'],
-    { env, timeoutMs: opts.probeTimeoutMs ?? PROBE_TIMEOUT_MS })
-  out.claude.loggedIn = p.timedOut ? 'unknown' : parseLogin(p.stdout ?? '')
+    { env, timeoutMs: opts.probeTimeoutMs ?? PROBE_TIMEOUT_MS, onLine: l => { lines.push(l) } })
+  out.claude.loggedIn = p.timedOut ? 'unknown' : parseLogin(p.stdout ?? '', lines.join('\n'))
   return out
 }
 
-function parseLogin(stdout: string): boolean | 'unknown' {
+function parseLogin(stdout: string, allOutput = ''): boolean | 'unknown' {
   let j: unknown
-  try { j = JSON.parse(stdout.trim()) } catch { return 'unknown' }
+  try { j = JSON.parse(stdout.trim()) } catch { return AUTH_RE.test(allOutput || stdout) ? false : 'unknown' }
   if (Array.isArray(j)) j = j.find(x => x && typeof x === 'object' && (x as { type?: string }).type === 'result') ?? j[j.length - 1]
   if (!j || typeof j !== 'object') return 'unknown'
   const r = j as { is_error?: boolean; result?: unknown }
   if (r.is_error) return AUTH_RE.test(String(r.result ?? '')) ? false : 'unknown'
   return r.is_error === false ? true : 'unknown'
+}
+
+/** True when the installed claude lists `--permission-prompts` in its help (Claude Code v2.1.259+). */
+export async function supportsPermissionPrompts(claude: string, exec: Exec = defaultExec, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  if (!claude) return false
+  const r = await exec(claude, ['--help'], { env, timeoutMs: 15_000 })
+  return r.code === 0 && /--permission-prompts\b/.test(r.stdout ?? '')
 }
