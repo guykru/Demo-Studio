@@ -69,7 +69,9 @@ export class JobQueue extends EventEmitter {
       const tmp = `${this.file}.tmp`
       await writeFile(tmp, JSON.stringify(this.jobs, null, 2))
       await rename(tmp, this.file)
-    }).catch(() => {})
+    }).catch((e: unknown) => {
+      this.emit('persistError', e instanceof Error ? e : new Error(String(e)))
+    })
     return this.writing
   }
 

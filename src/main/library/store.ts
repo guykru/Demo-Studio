@@ -18,6 +18,11 @@ interface ResultJson {
   tests: { validator: boolean; walk: boolean; inconsistent: number }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+function assertId(id: string): void {
+  if (!UUID_RE.test(id)) throw new Error('bad_id')
+}
+
 async function writeAtomic(file: string, data: string | Buffer): Promise<void> {
   const tmp = `${file}.tmp`
   await writeFile(tmp, data)
@@ -46,6 +51,7 @@ export class LibraryStore {
   }
 
   async get(id: string): Promise<{ meta: DemoMeta; reportMd: string; history: HistoryEntry[] }> {
+    assertId(id)
     const dir = join(this.root, id)
     const meta = await readJson<DemoMeta>(join(dir, 'meta.json'))
     const reportMd = await readFile(join(dir, 'report.md'), 'utf8').catch(() => '')
@@ -65,7 +71,8 @@ export class LibraryStore {
     }
     const t = result.tests
     if (!(t && t.validator === true && t.walk === true && t.inconsistent === 0)) throw new Error('tests_failed')
-    const report = await readFile(join(out, 'report.md'))
+    let report: Buffer
+    try { report = await readFile(join(out, 'report.md')) } catch { throw new Error('no_demo') }
 
     const now = new Date().toISOString()
     const revId = job.input.reviseDemoId
@@ -106,6 +113,7 @@ export class LibraryStore {
   }
 
   async exportHtml(id: string, targetPath: string): Promise<void> {
+    assertId(id)
     await copyFile(join(this.root, id, 'demo.html'), targetPath)
   }
 

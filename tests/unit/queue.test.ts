@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JobQueue } from '../../src/main/queue/queue'
@@ -56,5 +56,21 @@ describe('JobQueue', () => {
     expect(j).toMatchObject({ state: 'waiting' })
     expect(j.error).toBeUndefined(); expect(j.stage).toBeUndefined(); expect(j.startedAt).toBeUndefined()
     expect(n).toBe(1)
+  })
+  it('emits persistError when jobs.json cannot be written', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'q-'))
+    const blocker = join(dir, 'blocker')
+    await writeFile(blocker, 'x')
+    const q = new JobQueue(join(blocker, 'jobs.json'))
+    const errs: unknown[] = []
+    q.on('persistError', e => errs.push(e))
+    q.add(input)
+    await q.flush()
+    expect(errs).toHaveLength(1)
+    expect(errs[0]).toBeInstanceOf(Error)
+    // chain stays alive
+    q.add(input)
+    await q.flush()
+    expect(errs).toHaveLength(2)
   })
 })
