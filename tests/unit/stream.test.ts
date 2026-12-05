@@ -1,0 +1,42 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { parseStreamLine, mapResult, type StreamEvent } from '../../src/main/runner/stream'
+
+const fx = (n: string): StreamEvent[] =>
+  readFileSync(join(__dirname, '../fixtures/stream', `${n}.jsonl`), 'utf8').split('\n')
+    .map(parseStreamLine).filter((e): e is StreamEvent => e !== null)
+
+describe('parseStreamLine', () => {
+  it('parses init, retry and result lines from fixtures', () => {
+    expect(fx('ok')).toEqual([
+      { type: 'init', sessionId: 'sess-123' },
+      { type: 'result', ok: true, text: 'Demo fertig.', costUsd: 0.42 },
+    ])
+    expect(fx('auth-fail')[1]).toEqual({ type: 'retry', error: 'authentication_failed' })
+    expect(fx('error')[1]).toMatchObject({ type: 'result', ok: false })
+  })
+  it('returns null for invalid or irrelevant lines', () => {
+    expect(parseStreamLine('not json')).toBeNull()
+    expect(parseStreamLine('')).toBeNull()
+    expect(parseStreamLine('{"type":"assistant"}')).toBeNull()
+    expect(parseStreamLine('null')).toBeNull()
+  })
+})
+describe('mapResult', () => {
+  it('maps authentication_failed to needs_login', () => {
+    expect(mapResult(fx('auth-fail'))).toBe('needs_login')
+    expect(mapResult([{ type: 'retry', error: 'oauth_org_not_allowed' }])).toBe('needs_login')
+    expect(mapResult([{ type: 'result', ok: false, text: 'Not logged in' }])).toBe('needs_login')
+  })
+  it('maps rate_limit to paused_limit', () => {
+    expect(mapResult(fx('rate-limit'))).toBe('paused_limit')
+    expect(mapResult([{ type: 'retry', error: 'rate_limit' }])).toBe('paused_limit')
+    expect(mapResult([{ type: 'result', ok: false, text: 'usage limit reached' }])).toBe('paused_limit')
+  })
+  it('maps ok to done and others to failed', () => {
+    expect(mapResult(fx('ok'))).toBe('done')
+    expect(mapResult(fx('error'))).toBe('failed')
+    expect(mapResult([])).toBe('failed')
+  })
+})

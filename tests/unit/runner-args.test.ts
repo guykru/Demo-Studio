@@ -1,0 +1,94 @@
+import { describe, it, expect } from 'vitest'
+import { mkdtemp, readFile, stat, writeFile, mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { buildClaudeArgs, ALLOWED } from '../../src/main/runner/args'
+import { prepareWorkdir, buildEnv } from '../../src/main/runner/workdir'
+import type { Job } from '../../src/shared/types'
+
+const job = (extra: Partial<Job> = {}, input: Partial<Job['input']> = {}): Job => ({
+  id: 'j1', state: 'waiting', createdAt: '2026-01-01T00:00:00Z',
+  input: { source: { kind: 'url', url: 'https://x.test/v' }, language: 'de', audience: 'kunde', ...input }, ...extra,
+})
+
+describe('buildClaudeArgs', () => {
+  it('builds args for path with spaces and umlauts', () => {
+    const a = buildClaudeArgs(job({}, { source: { kind: 'file', path: '/Users/Jürg Müller/Mein Video.mp4' }, note: 'Bitte kurz' }))
+    expect(Array.isArray(a)).toBe(true)
+    expect(a.slice(0, 1)).toEqual(['-p'])
+    const prompt = a[1]
+    const lines = prompt.split('\n')
+    expect(lines[0]).toBe('/demo-from-video')
+    expect(lines[1]).toBe('Videodatei: input/Mein Video.mp4')
+    expect(lines).toContain('Sprache: de')
+    expect(lines).toContain('Zielgruppe: kunde')
+    expect(lines).toContain('Notiz: Bitte kurz')
+    expect(lines[lines.length - 1]).toBe('Desktop-Modus: Befolge references/DESKTOP.md.')
+    expect(a).toContain('--verbose')
+    expect(a).not.toContain('--bare')
+    expect(a.slice(2, 4)).toEqual(['--output-format', 'stream-json'])
+    expect(a[a.indexOf('--allowedTools') + 1]).toBe(ALLOWED)
+    expect(a[a.indexOf('--permission-mode') + 1]).toBe('acceptEdits')
+    expect(a[a.indexOf('--permission-prompts') + 1]).toBe('none')
+  })
+  it('uses Video line for url and no Notiz when absent', () => {
+    const p = buildClaudeArgs(job())[1]
+    expect(p.split('\n')[1]).toBe('Video: https://x.test/v')
+    expect(p).not.toContain('Notiz')
+  })
+  it('adds --resume for revision with sessionId', () => {
+    const a = buildClaudeArgs(job({ sessionId: 'sess-1' }, { reviseDemoId: 'd1', reviseText: 'Mehr Schritte' }))
+    expect(a[a.indexOf('--resume') + 1]).toBe('sess-1')
+    expect(a[1]).toContain('Überarbeite die Demo in output/: Mehr Schritte')
+    expect(buildClaudeArgs(job({}, { reviseDemoId: 'd1', reviseText: 'x' }))).not.toContain('--resume')
+    expect(buildClaudeArgs(job({ sessionId: 's' }))).not.toContain('--resume')
+  })
+})
+
+describe('workdir', () => {
+  it('prepares workdir with shims, skill copy, settings, input and revision files', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'wd-'))
+    const jobsRoot = join(base, 'Jürg Müller', 'jobs')
+    const skill = join(base, 'skill'); await mkdir(join(skill, 'scripts'), { recursive: true })
+    await writeFile(join(skill, 'SKILL.md'), 'skill'); await writeFile(join(skill, 'scripts', 'a.mjs'), 'a')
+    const video = join(base, 'Mein Video.mp4'); await writeFile(video, 'vid')
+    const lib = join(base, 'lib'); await mkdir(join(lib, 'd1'), { recursive: true })
+    await writeFile(join(lib, 'd1', 'demo.html'), 'H'); await writeFile(join(lib, 'd1', 'report.md'), 'R')
+    const rt = { claude: '/c', electron: '/opt/El ectron/electron', python: '/usr/bin/python3', ffmpeg: '/usr/bin/ffmpeg' }
+    const j = job({}, { source: { kind: 'file', path: video }, reviseDemoId: 'd1', reviseText: 't' })
+    const wd = await prepareWorkdir(j, skill, jobsRoot, rt, lib, 'linux')
+    expect(wd).toBe(join(jobsRoot, 'j1'))
+    expect(await readFile(join(wd, '.claude/skills/demo-from-video/scripts/a.mjs'), 'utf8')).toBe('a')
+    expect(JSON.parse(await readFile(join(wd, '.claude/settings.json'), 'utf8'))).toEqual({ permissions: { denyInsteadOfPrompting: true } })
+    expect(await readFile(join(wd, 'input/Mein Video.mp4'), 'utf8')).toBe('vid')
+    expect(await readFile(join(wd, 'output/demo.html'), 'utf8')).toBe('H')
+    expect(await readFile(join(wd, 'output/report.md'), 'utf8')).toBe('R')
+    expect((await stat(join(wd, 'working'))).isDirectory()).toBe(true)
+    expect(await readFile(join(wd, 'bin/node'), 'utf8')).toBe('#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "/opt/El ectron/electron" "$@"')
+    expect((await stat(join(wd, 'bin/node'))).mode & 0o777).toBe(0o755)
+    expect(await readFile(join(wd, 'bin/python3'), 'utf8')).toContain('exec "/usr/bin/python3" "$@"')
+    expect(await readFile(join(wd, 'bin/python'), 'utf8')).toContain('exec "/usr/bin/python3" "$@"')
+    expect(await readFile(join(wd, 'bin/ffmpeg'), 'utf8')).toContain('exec "/usr/bin/ffmpeg" "$@"')
+  })
+  it('skips python/ffmpeg shims when not configured and writes .cmd on win32', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'wd-'))
+    const skill = join(base, 'skill'); await mkdir(skill); await writeFile(join(skill, 'SKILL.md'), 's')
+    const wd = await prepareWorkdir(job(), skill, join(base, 'jobs'), { claude: 'c', electron: 'C:\\E\\app.exe' }, undefined, 'linux')
+    await expect(stat(join(wd, 'bin/python'))).rejects.toThrow()
+    await expect(stat(join(wd, 'bin/ffmpeg'))).rejects.toThrow()
+    const wd2 = await prepareWorkdir(job({ id: 'j2' }), skill, join(base, 'jobs'),
+      { claude: 'c', electron: 'C:\\E\\app.exe', python: 'C:\\P\\python.exe', ffmpeg: 'C:\\F\\ffmpeg.exe' }, undefined, 'win32')
+    expect(await readFile(join(wd2, 'bin/node.cmd'), 'utf8')).toBe('@set ELECTRON_RUN_AS_NODE=1& "C:\\E\\app.exe" %*\r\n')
+    expect(await readFile(join(wd2, 'bin/python.cmd'), 'utf8')).toContain('"C:\\P\\python.exe" %*')
+    expect(await readFile(join(wd2, 'bin/python3.cmd'), 'utf8')).toContain('"C:\\P\\python.exe" %*')
+    expect(await readFile(join(wd2, 'bin/ffmpeg.cmd'), 'utf8')).toContain('"C:\\F\\ffmpeg.exe" %*')
+  })
+  it('builds env without touching credentials', () => {
+    const base = { PATH: '/usr/bin', ANTHROPIC_API_KEY: 'mine', HOME: '/h' }
+    const env = buildEnv('/w', { claude: 'c', electron: '/e', python: '/p', ffmpeg: '/f', chromium: '/ch', nodePath: '/nm' }, base, ':')
+    expect(env.PATH).toBe('/w/bin:/usr/bin')
+    expect(env).toMatchObject({ DEMO_STUDIO: '1', DS_WORKDIR: '/w', DS_NODE: '/e', DS_PYTHON: '/p', DS_FFMPEG: '/f', DS_CHROMIUM: '/ch', NODE_PATH: '/nm', ANTHROPIC_API_KEY: 'mine' })
+    const e2 = buildEnv('/w', { claude: 'c', electron: '/e' }, { PATH: 'x' }, ':')
+    expect(e2.DS_PYTHON).toBeUndefined(); expect(e2.NODE_PATH).toBeUndefined(); expect(e2.PLAYWRIGHT_BROWSERS_PATH).toBeUndefined()
+  })
+})

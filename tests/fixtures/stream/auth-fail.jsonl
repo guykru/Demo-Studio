@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"sess-a"}
+{"type":"system","subtype":"api_retry","attempt":1,"max_retries":3,"retry_delay_ms":500,"error_status":401,"error":"authentication_failed","session_id":"sess-a"}
+{"type":"result","subtype":"success","is_error":true,"result":"Invalid API key · Please run /login","session_id":"sess-a","total_cost_usd":0}
