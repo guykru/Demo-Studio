@@ -1,5 +1,5 @@
 import type { EventEmitter } from 'node:events'
-import type { Job, JobState } from '../shared/types'
+import type { Job, JobState, PauseReason } from '../shared/types'
 import type { JobQueue } from './queue/queue'
 
 interface RunnerLike extends EventEmitter { readonly isBusy: boolean; start(job: Job): void }
@@ -10,12 +10,28 @@ export function wireQueue(o: {
   runner: RunnerLike
   metrics: { record(job: Job): Promise<void> }
   onPersistError?: (e: Error) => void
+  /**
+   * Pre-flight before a job starts (login check). A pause reason keeps the job waiting and pauses the queue
+   * instead of letting the build fail; null (or an error in the check itself) lets the job start.
+   */
+  preflight?: () => Promise<PauseReason | null>
 }): () => void {
   const { queue, runner, metrics } = o
+  let preflighting = false
   const pump = (): void => {
-    if (queue.paused || runner.isBusy) return
+    if (queue.paused || runner.isBusy || preflighting) return
     const next = queue.next()
-    if (next) runner.start(next)
+    if (!next) return
+    if (!o.preflight) { runner.start(next); return }
+    preflighting = true
+    void o.preflight().catch((e: unknown) => { console.error('preflight', e); return null }).then(reason => {
+      preflighting = false
+      if (reason) { queue.setPaused(reason); return }
+      // The queue may have changed meanwhile (cancel, pause, a job started): start whatever is next now.
+      if (queue.paused || runner.isBusy) return
+      const now = queue.next()
+      if (now) runner.start(now)
+    })
   }
   // Deferred: the runner emits 'finished' right after the state update, and a pause decided there must win.
   let scheduled = false

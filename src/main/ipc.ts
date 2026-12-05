@@ -1,5 +1,5 @@
 import { isAbsolute, join } from 'node:path'
-import type { DemoMeta, EnvStatus, Job, JobInput, Result, Settings } from '../shared/types'
+import type { ClaudeStatus, DemoMeta, EnvStatus, Job, JobInput, Result, Settings } from '../shared/types'
 import { UUID_RE } from './library/store'
 import { validateSource } from './queue/source'
 import type { JobQueue } from './queue/queue'
@@ -29,6 +29,10 @@ export interface IpcDeps {
   pickDirectory(): Promise<string | undefined>
   /** Open a URL in the system browser. Only called with validated http(s) URLs. */
   openExternal(url: string): Promise<unknown>
+  /** Current Claude Code login status (main's LoginMonitor). */
+  loginStatus(): ClaudeStatus
+  /** Opens the OS terminal running Claude Code's own login. Takes no input from the renderer. */
+  openLogin(): Promise<Result>
 }
 
 export type Handler = (arg?: unknown, arg2?: unknown) => Promise<unknown>
@@ -75,6 +79,11 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
 
   return {
     'env:check': async () => d.checkEnv(),
+    'env:status': async () => d.loginStatus(),
+    // Arguments from the renderer are ignored on purpose: main decides what runs (the found claude binary).
+    'env:openLogin': async () => {
+      try { return await d.openLogin() } catch (e) { console.error('openLogin', e); return fail('open_failed') }
+    },
     'env:ensureChromium': async () => {
       try { await d.ensureChromium(); return { ok: true } } catch (e) { return fail(e instanceof Error ? e.message : 'chromium_install_failed') }
     },

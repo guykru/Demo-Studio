@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import type { EnvStatus, Job, Stage } from '../shared/types'
+import type { ClaudeStatus, EnvStatus, Job, Stage } from '../shared/types'
 import { BuildToast } from './components/BuildToast'
 import { TopBar } from './components/TopBar'
 import { detectLanguage, LangContext, translate, type Lang } from './i18n'
@@ -29,6 +29,15 @@ export function App() {
   const [progress, setProgress] = useState<{ id: string; stage: Stage; detail?: string } | null>(null)
 
   const [envAtStart, setEnvAtStart] = useState<EnvStatus | undefined>()
+  const [claude, setClaude] = useState<ClaudeStatus | undefined>()
+
+  // Login status from main, visible from the start (top bar); main pushes every change.
+  useEffect(() => {
+    let pushed = false // a pushed status is newer than the initial reply
+    const off = window.studio.env.onStatus?.((s) => { pushed = true; setClaude(s) })
+    void window.studio.env.status?.().then((s) => { if (!pushed) setClaude(s) }).catch(() => {})
+    return () => { off?.() }
+  }, [])
 
   // Startup check runs in the background (the login probe can take a while); the library shows meanwhile.
   useEffect(() => {
@@ -71,6 +80,7 @@ export function App() {
           onNewDemo={newDemo}
           onLang={changeLang}
           onSetup={() => { setEnvAtStart(undefined); go({ kind: 'onboarding' }) }}
+          claude={claude}
         />
         {view.kind === 'onboarding' ? <Onboarding initial={envAtStart} onFinish={() => { setEnvAtStart(undefined); go({ kind: 'library' }) }} />
           : view.kind === 'library' ? <Library onOpen={(id) => go({ kind: 'detail', id })} onNewDemo={newDemo} />

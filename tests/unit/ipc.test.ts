@@ -33,9 +33,28 @@ async function setup(m: DemoMeta | null = meta()) {
     cancelRunning: vi.fn(),
     openExternal: vi.fn(async () => undefined),
     pickDirectory: vi.fn(async () => '/picked/lib'),
+    loginStatus: vi.fn(() => ({ state: 'logged_out' as const })),
+    openLogin: vi.fn(async () => ({ ok: true as const })),
   }
   return { deps, h: createHandlers(deps), queue, library }
 }
+
+describe('env login', () => {
+  it('env:status returns the current login status from main', async () => {
+    const { h } = await setup()
+    expect(await h['env:status']!()).toEqual({ state: 'logged_out' })
+  })
+  it('env:openLogin opens Claude Code\'s own login and ignores anything the renderer passes', async () => {
+    const { deps, h } = await setup()
+    expect(await h['env:openLogin']!('/evil/path', { token: 'x' })).toEqual({ ok: true })
+    expect(deps.openLogin).toHaveBeenCalledWith()
+  })
+  it('env:openLogin reports a failure as a reason', async () => {
+    const { deps, h } = await setup()
+    vi.mocked(deps.openLogin).mockRejectedValueOnce(new Error('boom'))
+    expect(await h['env:openLogin']!()).toEqual({ ok: false, reason: 'open_failed' })
+  })
+})
 
 describe('settings', () => {
   it('pickLibraryRoot saves the chosen absolute path', async () => {

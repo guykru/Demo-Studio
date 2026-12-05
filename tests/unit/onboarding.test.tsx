@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from '../../src/renderer/App'
 import { Onboarding } from '../../src/renderer/views/Onboarding'
 import type { EnvStatus, StudioApi } from '../../src/shared/types'
@@ -10,12 +10,16 @@ const env = (o: { path?: string | null; loggedIn?: boolean | 'unknown'; cmdOnly?
   chromium: o.chromium ?? true, python: true, ffmpeg: true
 })
 
+let statusCb: ((s: { state: string }) => void) | undefined
 function mockStudio(status: EnvStatus | EnvStatus[]) {
   const seq = Array.isArray(status) ? [...status] : [status]
   const api = {
     env: {
       check: vi.fn(async () => (seq.length > 1 ? seq.shift()! : seq[0]!)),
-      ensureChromium: vi.fn().mockResolvedValue({ ok: true })
+      ensureChromium: vi.fn().mockResolvedValue({ ok: true }),
+      status: vi.fn().mockResolvedValue({ state: 'checking' }),
+      onStatus: vi.fn((cb: (s: { state: string }) => void) => { statusCb = cb; return () => {} }),
+      openLogin: vi.fn().mockResolvedValue({ ok: true })
     },
     settings: {
       get: vi.fn().mockResolvedValue({ language: 'de', libraryRoot: '/home/u/Demos' }),
@@ -95,6 +99,49 @@ describe('Onboarding', () => {
   })
 })
 
+describe('Onboarding login step', () => {
+  it('says login is possible after step 1 when claude is missing (not the install text twice)', async () => {
+    mockStudio(env({ path: null, loggedIn: 'unknown' }))
+    render(<Onboarding onFinish={() => {}} />)
+    const step2 = await screen.findByRole('region', { name: 'Anmeldung' })
+    await waitFor(() => expect(step2.textContent).toMatch(/Anmeldung ist möglich, sobald Claude Code installiert ist/))
+    expect(step2.textContent).not.toMatch(/nicht installiert/)
+    expect(screen.queryByRole('button', { name: 'Bei Claude anmelden' })).toBeNull()
+  })
+  it('offers "Bei Claude anmelden" when logged out; opens Claude Code\'s own login and shows the hint', async () => {
+    const api = mockStudio(env({ loggedIn: false }))
+    render(<Onboarding onFinish={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Bei Claude anmelden' }))
+    await waitFor(() => expect(api.env.openLogin).toHaveBeenCalledTimes(1))
+    expect(api.env.openLogin).toHaveBeenCalledWith()
+    expect(await screen.findByText('Im Terminal öffnet sich Claude Code. Melde dich dort an und komm dann zurück – der Status aktualisiert sich automatisch.')).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+  it('offers "Neu anmelden" when logged in', async () => {
+    const api = mockStudio(env({ loggedIn: true }))
+    render(<Onboarding onFinish={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Neu anmelden' }))
+    await waitFor(() => expect(api.env.openLogin).toHaveBeenCalledTimes(1))
+  })
+  it('shows why the terminal could not be opened', async () => {
+    const api = mockStudio(env({ loggedIn: false }))
+    api.env.openLogin.mockResolvedValueOnce({ ok: false, reason: 'no_terminal' })
+    render(<Onboarding onFinish={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Bei Claude anmelden' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toMatch(/Terminal/)
+  })
+  it('updates when main pushes a new login status (user logged in in the terminal)', async () => {
+    mockStudio(env({ loggedIn: false }))
+    render(<Onboarding onFinish={() => {}} />)
+    await screen.findByRole('button', { name: 'Bei Claude anmelden' })
+    expect((screen.getByRole('button', { name: 'Weiter' }) as HTMLButtonElement).disabled).toBe(true)
+    act(() => statusCb!({ state: 'logged_in' }))
+    expect(await screen.findByRole('button', { name: 'Neu anmelden' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Weiter' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
 describe('App integration', () => {
   const withApp = (status: EnvStatus) => {
     const api = mockStudio(status) as Record<string, unknown>
@@ -115,5 +162,14 @@ describe('App integration', () => {
     expect(await screen.findByRole('heading', { name: 'Einrichtung.' })).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'Weiter' }))
     expect(await screen.findByRole('heading', { name: 'Deine Demos.' })).toBeTruthy()
+  })
+  it('shows the pushed Claude status in the top bar from the start; the pill opens the setup', async () => {
+    withApp(env())
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('claude-status').getAttribute('data-state')).toBe('checking'))
+    act(() => statusCb!({ state: 'logged_out' }))
+    expect(screen.getByTestId('claude-status').textContent).toContain('Claude: nicht angemeldet')
+    fireEvent.click(screen.getByTestId('claude-status'))
+    expect(await screen.findByRole('heading', { name: 'Einrichtung.' })).toBeTruthy()
   })
 })

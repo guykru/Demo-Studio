@@ -68,6 +68,68 @@ describe('wireQueue', () => {
   })
 })
 
+describe('wireQueue pre-flight', () => {
+  async function withPreflight(result: () => Promise<'login' | 'no_claude' | null>) {
+    const queue = new JobQueue(join(await mkdtemp(join(tmpdir(), 'o-')), 'jobs.json'))
+    const runner = Object.assign(new EventEmitter(), { isBusy: false, start: vi.fn() })
+    const preflight = vi.fn(result)
+    const pump = wireQueue({ queue, runner, metrics: { record: vi.fn(async () => undefined) }, preflight })
+    return { queue, runner, preflight, pump }
+  }
+  it('checks the login before a job starts and starts it when OK', async () => {
+    const { queue, runner, preflight } = await withPreflight(async () => null)
+    const j = queue.add(input)
+    await tick()
+    expect(preflight).toHaveBeenCalledTimes(1)
+    expect(runner.start).toHaveBeenCalledWith(expect.objectContaining({ id: j.id }))
+  })
+  it('does not start or fail the job when logged out: the queue pauses with reason login, the job stays waiting', async () => {
+    const { queue, runner } = await withPreflight(async () => 'login')
+    const j = queue.add(input)
+    await tick()
+    expect(runner.start).not.toHaveBeenCalled()
+    expect(queue.pauseState()).toEqual({ paused: true, reason: 'login' })
+    expect(queue.list().find(x => x.id === j.id)?.state).toBe('waiting')
+  })
+  it('resuming after a successful re-check starts the waiting job', async () => {
+    let r: 'login' | null = 'login'
+    const { queue, runner, pump } = await withPreflight(async () => r)
+    const j = queue.add(input)
+    await tick()
+    r = null
+    queue.setPaused(null); pump()
+    await tick()
+    expect(runner.start).toHaveBeenCalledWith(expect.objectContaining({ id: j.id }))
+  })
+  it('runs one pre-flight at a time, even when pumped repeatedly', async () => {
+    let release!: (v: null) => void
+    const { queue, runner, preflight, pump } = await withPreflight(() => new Promise(res => { release = res }))
+    queue.add(input); pump(); pump()
+    await tick()
+    expect(preflight).toHaveBeenCalledTimes(1)
+    release(null)
+    await tick()
+    expect(runner.start).toHaveBeenCalledTimes(1)
+  })
+  it('does not start a job cancelled during the pre-flight', async () => {
+    let release!: (v: null) => void
+    const { queue, runner } = await withPreflight(() => new Promise(res => { release = res }))
+    const j = queue.add(input)
+    await tick()
+    queue.cancel(j.id)
+    release(null)
+    await tick()
+    expect(runner.start).not.toHaveBeenCalled()
+  })
+  it('a failing pre-flight does not block the build', async () => {
+    const { queue, runner } = await withPreflight(async () => { throw new Error('spawn') })
+    queue.add(input)
+    await tick()
+    expect(runner.start).toHaveBeenCalledTimes(1)
+    expect(queue.paused).toBe(false)
+  })
+})
+
 describe('gracefulQuit', () => {
   const fakeRunner = (busy: boolean) => Object.assign(new EventEmitter(), {
     isBusy: busy, cancel: vi.fn(), forceKill: vi.fn(),

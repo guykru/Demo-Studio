@@ -29,6 +29,7 @@ export function Onboarding({ initial, onFinish }: { initial?: EnvStatus; onFinis
   const [installError, setInstallError] = useState<string | null>(null)
   const [libraryRoot, setLibraryRoot] = useState('')
   const [changed, setChanged] = useState(false)
+  const [login, setLogin] = useState<'idle' | 'opening' | 'opened' | 'failed'>('idle')
 
   const recheck = useCallback(async () => {
     setChecking(true)
@@ -39,6 +40,19 @@ export function Onboarding({ initial, onFinish }: { initial?: EnvStatus; onFinis
     if (!initial) void recheck()
     void window.studio.settings.get().then((s) => setLibraryRoot(s.libraryRoot))
   }, [initial, recheck])
+
+  // Main pushes login changes (focus re-check after the terminal login, pre-flight, builds).
+  useEffect(() => window.studio.env.onStatus?.((st) => {
+    const loggedIn = st.state === 'logged_in' ? true : st.state === 'logged_out' ? false : st.state === 'unknown' ? 'unknown' as const : null
+    if (loggedIn === null) return
+    setEnv((e) => (e && e.claude.path ? { ...e, claude: { ...e.claude, loggedIn } } : e))
+  }), [])
+
+  const openLogin = async () => {
+    setLogin('opening')
+    const r = await window.studio.env.openLogin().catch(() => ({ ok: false as const, reason: 'open_failed' }))
+    setLogin(r.ok ? 'opened' : 'failed')
+  }
 
   const install = async () => {
     setInstalling(true); setInstallError(null)
@@ -78,16 +92,23 @@ export function Onboarding({ initial, onFinish }: { initial?: EnvStatus; onFinis
           )}
         </Step>
         <Step n={2} title={t('onb.login.title')} ok={loginOk && env?.claude.loggedIn === true}>
-          {!claudeOk ? <p className="onb-muted">{t('onb.claude.missing')}</p>
-            : env?.claude.loggedIn === false ? (
-              <>
-                <p>{t('onb.login.false')}</p>
-                <div className="onb-actions">
+          {!env ? <p>{t('onb.checking')}</p> : !claudeOk ? <p className="onb-muted">{t('onb.login.needsClaude')}</p> : (
+            <>
+              {env.claude.loggedIn === false ? <p>{t('onb.login.false')}</p>
+                : env.claude.loggedIn === true ? <p>{t('onb.login.ok')}</p>
+                : <p className="onb-hint" data-testid="login-unknown">{t('onb.login.unknown')}</p>}
+              <div className="onb-actions">
+                <PillButton className={env.claude.loggedIn === true ? 'ghost' : undefined} disabled={login === 'opening'} onClick={() => { void openLogin() }}>
+                  {env.claude.loggedIn === true ? t('onb.login.signInAgain') : t('onb.login.signIn')}
+                </PillButton>
+                {env.claude.loggedIn === false && (
                   <PillButton className="ghost" disabled={checking} onClick={() => { void recheck() }}>{t('onb.claude.recheck')}</PillButton>
-                </div>
-              </>
-            ) : env?.claude.loggedIn === true ? <p>{t('onb.login.ok')}</p>
-            : <p className="onb-hint" data-testid="login-unknown">{t('onb.login.unknown')}</p>}
+                )}
+              </div>
+              {login === 'opened' && <p className="onb-hint" role="status">{t('onb.login.terminalHint')}</p>}
+              {login === 'failed' && <p className="onb-error" role="alert">{t('onb.login.openFailed')}</p>}
+            </>
+          )}
         </Step>
         <Step n={3} title={t('onb.browser.title')} ok={chromiumOk}>
           {!env ? <p>{t('onb.checking')}</p> : chromiumOk ? <p>{t('onb.browser.ok')}</p> : (
