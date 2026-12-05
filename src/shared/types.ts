@@ -1,0 +1,107 @@
+export type Audience = 'kunde' | 'intern' | 'schulung'
+
+export type JobState =
+  | 'waiting' | 'running' | 'done' | 'failed'
+  | 'needs_login' | 'paused_limit' | 'interrupted' | 'cancelled'
+
+export type Stage = 'video' | 'facts' | 'build' | 'test' | 'done'
+
+export interface JobInput {
+  source: { kind: 'url'; url: string } | { kind: 'file'; path: string }
+  language: string
+  audience: Audience
+  note?: string
+  reviseDemoId?: string
+  reviseText?: string
+}
+
+export interface Job {
+  id: string
+  input: JobInput
+  state: JobState
+  stage?: Stage
+  detail?: string
+  createdAt: string
+  startedAt?: string
+  endedAt?: string
+  error?: string
+  sessionId?: string
+  demoId?: string
+  /** Revise only: id of the job whose working directory the revise runs in (Claude Code keeps sessions per directory). */
+  workdirOf?: string
+}
+
+/** Why the queue does not start the next job. `other` covers a pause without a known reason. */
+export type PauseReason = 'login' | 'limit' | 'no_claude' | 'quit' | 'other'
+export interface QueueState { paused: boolean; reason: PauseReason | null }
+
+export interface DemoMeta {
+  id: string
+  title: string
+  vendor: string
+  language: string
+  audience: Audience
+  chapters: number
+  steps: number
+  sourceUrl?: string
+  createdAt: string
+  updatedAt: string
+  skillVersion: string
+  tests: { validator: boolean; walk: boolean; inconsistent: number }
+  sessionId?: string
+}
+
+export interface EnvStatus {
+  claude: { path: string | null; version?: string; loggedIn: boolean | 'unknown'; cmdOnly?: boolean }
+  chromium: boolean
+  python: boolean
+  ffmpeg: boolean
+}
+
+export interface Settings { language: 'de' | 'en'; libraryRoot: string }
+
+export interface HistoryEntry { at: string; kind: 'created' | 'revised'; text?: string; durationMs: number }
+
+export type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: string }
+
+export type Unsubscribe = () => void
+
+export interface StudioApi {
+  env: {
+    check(): Promise<EnvStatus>
+    ensureChromium(): Promise<Result>
+  }
+  jobs: {
+    list(): Promise<Job[]>
+    add(input: JobInput): Promise<Result<{ job: Job }>>
+    cancel(id: string): Promise<Result>
+    retry(id: string): Promise<Result>
+    onChanged(cb: (jobs: Job[]) => void): Unsubscribe
+    onProgress(cb: (p: { id: string; stage: Stage; detail?: string }) => void): Unsubscribe
+  }
+  queue: {
+    state(): Promise<QueueState>
+    onState(cb: (s: QueueState) => void): Unsubscribe
+  }
+  library: {
+    list(): Promise<DemoMeta[]>
+    get(id: string): Promise<Result<{ meta: DemoMeta; reportMd: string; history: HistoryEntry[] }>>
+    exportHtml(id: string): Promise<Result<{ path?: string }>>
+    present(id: string): Promise<Result>
+    revise(id: string, text: string): Promise<Result<{ job: Job }>>
+    openFolder(id: string): Promise<Result>
+  }
+  settings: {
+    get(): Promise<Settings>
+    set(s: Partial<Settings>): Promise<Settings>
+    /** Opens a folder picker and saves the choice as libraryRoot (applies after restart). `cancelled` when dismissed. */
+    pickLibraryRoot(): Promise<Result<{ path: string }>>
+  }
+  files: { pathFor(file: File): string }
+  metrics: { summary(): Promise<{ demos: number; medianMinutes: number }> }
+  app: {
+    onError(cb: (e: { code: string; message: string }) => void): Unsubscribe
+    /** Opens an http(s) URL in the default browser; anything else yields `bad_url`. */
+    openExternal(url: string): Promise<Result>
+  }
+}

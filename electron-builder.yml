@@ -1,0 +1,37 @@
+appId: ch.demostudio.app
+productName: Demo Studio
+directories:
+  output: dist
+files:
+  - out/**
+extraResources:
+  - from: resources/skill
+    to: skill
+  - from: resources/python
+    to: python
+    filter:
+      - "**/*"
+# Everything the skill loads through NODE_PATH (<resources>/app.asar.unpacked/node_modules) must be unpacked:
+# read_video.mjs does require('playwright').
+asarUnpack:
+  - node_modules/ffmpeg-static/**
+  - node_modules/playwright/**
+  - node_modules/playwright-core/**
+# No Developer ID (team release, see docs/INSTALL.de.md). electron-builder's own signing stays off;
+# scripts/after-pack.cjs ad-hoc signs the .app so Apple Silicon does not report it as damaged.
+afterPack: ./scripts/after-pack.cjs
+mac:
+  identity: null
+  notarize: false
+  target:
+    - target: dmg
+      arch: [arm64, x64]   # CI overrides with --arm64 / --x64: ffmpeg-static ships only the host-arch binary
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+dmg:
+  sign: false
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  signAndEditExecutable: false
+  artifactName: "${productName} Setup ${version}.${ext}"

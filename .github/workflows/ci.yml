@@ -1,0 +1,126 @@
+name: CI
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      skill_ref:
+        description: Branch, tag or SHA of guykru/demo-from-video to bundle
+        required: false
+        default: main
+jobs:
+  test:
+    if: ${{ github.event_name != 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      HAS_SKILL_KEY: ${{ secrets.SKILL_DEPLOY_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout skill repo
+        if: ${{ env.HAS_SKILL_KEY == 'true' }}
+        uses: actions/checkout@v4
+        with:
+          repository: guykru/demo-from-video
+          ref: main
+          ssh-key: ${{ secrets.SKILL_DEPLOY_KEY }}
+          path: demo-from-video
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  # Unsigned team release builds. Runs on tag v* and on manual dispatch; never publishes (artifacts only).
+  release:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # one native runner per mac arch: ffmpeg-static only ships the host-arch binary
+          - name: mac-arm64
+            os: macos-15
+            dist: dist:mac
+            builder_args: --arm64
+            app: dist/mac-arm64/Demo Studio.app/Contents/MacOS/Demo Studio
+            bundle: dist/mac-arm64/Demo Studio.app
+            unpacked: dist/mac-arm64/Demo Studio.app/Contents/Resources/app.asar.unpacked/node_modules
+            installer: dist/*-arm64.dmg
+          - name: mac-x64
+            os: macos-15-intel
+            dist: dist:mac
+            builder_args: --x64
+            app: dist/mac/Demo Studio.app/Contents/MacOS/Demo Studio
+            bundle: dist/mac/Demo Studio.app
+            unpacked: dist/mac/Demo Studio.app/Contents/Resources/app.asar.unpacked/node_modules
+            installer: dist/*-x64.dmg
+          - name: win-x64
+            os: windows-latest
+            dist: dist:win
+            builder_args: --x64
+            app: dist/win-unpacked/Demo Studio.exe
+            unpacked: dist/win-unpacked/resources/app.asar.unpacked/node_modules
+            installer: dist/*.exe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      SKILL_SRC: ${{ github.workspace }}/demo-from-video
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require SKILL_DEPLOY_KEY
+        env:
+          KEY: ${{ secrets.SKILL_DEPLOY_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Secret SKILL_DEPLOY_KEY is not set. Add a read-only deploy key for guykru/demo-from-video to this repository's secrets."
+            exit 1
+          fi
+      - name: Checkout skill repo
+        uses: actions/checkout@v4
+        with:
+          repository: guykru/demo-from-video
+          ref: ${{ inputs.skill_ref || 'main' }}
+          ssh-key: ${{ secrets.SKILL_DEPLOY_KEY }}
+          path: demo-from-video
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run pack-skill
+      - name: Fetch bundled Python (python-build-standalone, sha256-verified)
+        run: npm run fetch-python
+      - name: Build installer
+        run: npm run ${{ matrix.dist }} -- ${{ matrix.builder_args }} --publish never
+      - name: Runtime contract of the packaged app (the skill's require('playwright') via NODE_PATH)
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
+          NODE_PATH: ${{ github.workspace }}/${{ matrix.unpacked }}
+        # Run outside the checkout so the repo's own node_modules cannot satisfy the require.
+        run: |
+          cd "$RUNNER_TEMP"
+          "${{ github.workspace }}/${{ matrix.app }}" -e "const p = require.resolve('playwright'); require('playwright'); if (!/app\.asar\.unpacked/.test(p)) throw new Error('resolved outside the app: ' + p); console.log('playwright ok', p)"
+      - name: Verify ad-hoc signature (macOS)
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          codesign --verify --deep --strict --verbose=2 "${{ matrix.bundle }}"
+          codesign -dv "${{ matrix.bundle }}" 2>&1 | grep -E 'Signature=adhoc'
+      - name: Smoke test packaged app
+        env:
+          DS_APP_PATH: ${{ github.workspace }}/${{ matrix.app }}
+        run: npx playwright test tests/e2e/smoke.spec.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-studio-${{ matrix.name }}
+          path: ${{ matrix.installer }}
+          if-no-files-found: error

@@ -1,0 +1,36 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { StudioApi } from '../shared/types'
+
+const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(channel, ...args) as Promise<T>
+const subscribe = <T>(channel: string, cb: (payload: T) => void): (() => void) => {
+  const fn = (_e: unknown, payload: T): void => cb(payload)
+  ipcRenderer.on(channel, fn)
+  return () => { ipcRenderer.removeListener(channel, fn) }
+}
+
+const api: StudioApi = {
+  env: { check: () => invoke('env:check'), ensureChromium: () => invoke('env:ensureChromium') },
+  jobs: {
+    list: () => invoke('jobs:list'),
+    add: input => invoke('jobs:add', input),
+    cancel: id => invoke('jobs:cancel', id),
+    retry: id => invoke('jobs:retry', id),
+    onChanged: cb => subscribe('jobs:changed', cb),
+    onProgress: cb => subscribe('jobs:progress', cb),
+  },
+  queue: { state: () => invoke('queue:state'), onState: cb => subscribe('queue:state', cb) },
+  library: {
+    list: () => invoke('library:list'),
+    get: id => invoke('library:get', id),
+    exportHtml: id => invoke('library:exportHtml', id),
+    present: id => invoke('library:present', id),
+    revise: (id, text) => invoke('library:revise', id, text),
+    openFolder: id => invoke('library:openFolder', id),
+  },
+  settings: { get: () => invoke('settings:get'), set: s => invoke('settings:set', s), pickLibraryRoot: () => invoke('settings:pickLibraryRoot') },
+  files: { pathFor: file => webUtils.getPathForFile(file) },
+  metrics: { summary: () => invoke('metrics:summary') },
+  app: { onError: cb => subscribe('app:error', cb), openExternal: url => invoke('app:openExternal', url) },
+}
+
+contextBridge.exposeInMainWorld('studio', api)

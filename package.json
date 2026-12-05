@@ -1,0 +1,46 @@
+{
+  "name": "demo-studio",
+  "productName": "Demo Studio",
+  "version": "0.1.0",
+  "description": "Turns product videos into click-through demos",
+  "private": true,
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "prebuild": "node scripts/pack-skill.mjs",
+    "predev": "node scripts/pack-skill.mjs",
+    "pack-skill": "node scripts/pack-skill.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "npm run build && playwright test",
+    "fetch-python": "node scripts/fetch-python.mjs --fetch",
+    "dist:mac": "npm run build && node scripts/fetch-python.mjs --check && electron-builder --mac",
+    "dist:win": "npm run build && node scripts/fetch-python.mjs --check && electron-builder --win"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "playwright": "npm:playwright-core@^1.65.2",
+    "playwright-core": "^1.65.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-markdown": "^10.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "electron-vite": "^2.3.0",
+    "jsdom": "^31.0.1",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  }
+}
