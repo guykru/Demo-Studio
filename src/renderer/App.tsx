@@ -3,6 +3,7 @@ import type { DemoMeta, Job, Stage } from '../shared/types'
 import { BuildToast } from './components/BuildToast'
 import { TopBar } from './components/TopBar'
 import { detectLanguage, LangContext, translate, type Lang } from './i18n'
+import { Detail } from './views/Detail'
 import { Library } from './views/Library'
 import { Queue } from './views/Queue'
 
@@ -11,20 +12,6 @@ export type View = { kind: 'library' } | { kind: 'queue' } | { kind: 'detail'; i
 const useLang = (): Lang => useContext(LangContext)
 
 const FINISHED = new Set(['done', 'failed', 'cancelled'])
-
-// Placeholder: Task 10 replaces Detail.
-function Detail({ id, onBack }: { id: string; onBack: () => void }) {
-  const lang = useLang()
-  const [meta, setMeta] = useState<DemoMeta | null>(null)
-  useEffect(() => { void window.studio.library.get(id).then((r) => { if (r.ok) setMeta(r.meta) }) }, [id])
-  return (
-    <div className="placeholder">
-      <button className="linkbtn" onClick={onBack}>{translate(lang, 'nav.back')}</button>
-      <h1>{meta?.title ?? ''}</h1>
-      <p>{translate(lang, 'detail.placeholder')}</p>
-    </div>
-  )
-}
 
 export function App() {
   // A file dropped outside the drop zone must never navigate the window to it.
@@ -72,7 +59,7 @@ export function App() {
         />
         {view.kind === 'library' ? <Library onOpen={(id) => go({ kind: 'detail', id })} onNewDemo={newDemo} />
           : view.kind === 'queue' ? <Queue jobs={jobs} uiLang={lang} focusSignal={focusSignal} />
-          : <Detail id={view.id} onBack={() => go({ kind: 'library' })} />}
+          : <Detail id={view.id} onBack={() => go({ kind: 'library' })} onRevised={() => go({ kind: 'queue' })} />}
         {running && stage && <BuildToast stage={stage} detail={progress?.id === running.id ? progress.detail : running.detail} />}
       </div>
     </LangContext.Provider>

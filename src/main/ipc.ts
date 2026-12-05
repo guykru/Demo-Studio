@@ -24,6 +24,8 @@ export interface IpcDeps {
   pump(): void
   /** Cancel the job currently executing in the runner (kills the claude process). */
   cancelRunning(): void
+  /** Open a URL in the system browser. Only called with validated http(s) URLs. */
+  openExternal(url: string): Promise<unknown>
 }
 
 export type Handler = (arg?: unknown, arg2?: unknown) => Promise<unknown>
@@ -138,6 +140,14 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
       d.pump()
       const fresh: Job = d.queue.list().find(j => j.id === job.id) ?? job
       return { ok: true, job: fresh }
+    },
+    'app:openExternal': async (url) => {
+      if (typeof url !== 'string') return fail('bad_url')
+      let u: URL
+      try { u = new URL(url) } catch { return fail('bad_url') }
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return fail('bad_url')
+      try { await d.openExternal(u.href) } catch { return fail('open_failed') }
+      return { ok: true }
     },
     'settings:get': async () => d.settings.get(),
     'settings:set': async (s) => d.settings.set((s && typeof s === 'object' ? s : {}) as Partial<Settings>),

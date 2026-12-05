@@ -23,7 +23,8 @@
     "playwright": "npm:playwright-core@^1.65.2",
     "playwright-core": "^1.65.2",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "react-markdown": "^10.1.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.49.0",

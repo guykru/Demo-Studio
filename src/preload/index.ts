@@ -29,7 +29,7 @@ const api: StudioApi = {
   settings: { get: () => invoke('settings:get'), set: s => invoke('settings:set', s) },
   files: { pathFor: file => webUtils.getPathForFile(file) },
   metrics: { summary: () => invoke('metrics:summary') },
-  app: { onError: cb => subscribe('app:error', cb) },
+  app: { onError: cb => subscribe('app:error', cb), openExternal: url => invoke('app:openExternal', url) },
 }
 
 contextBridge.exposeInMainWorld('studio', api)

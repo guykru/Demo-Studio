@@ -1,9 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { checkEnvironment, findClaude } from './env/check'
 import { ensureChromium, resolveRuntime } from './env/runtime'
+import { handleDemoProtocol, registerDemoScheme } from './demo-protocol'
 import { registerIpc } from './ipc'
 import { isAppNavigation } from './navigation'
 import { LibraryStore } from './library/store'
@@ -14,6 +15,9 @@ import { JobQueue } from './queue/queue'
 import { ClaudeRunner } from './runner/runner'
 import { defaultLanguage, SettingsStore } from './settings'
 import type { RuntimePaths } from './runner/runtime-types'
+
+// Must be registered before the app is ready.
+registerDemoScheme(protocol)
 
 let mainWindow: BrowserWindow | null = null
 
@@ -82,6 +86,7 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner }> {
 
   const skillDir = app.isPackaged ? join(process.resourcesPath, 'skill') : join(app.getAppPath(), 'resources', 'skill')
   const skillVersion = (await readFile(join(skillDir, 'skill-version.txt'), 'utf8').catch(() => 'unknown')).trim()
+  handleDemoProtocol(protocol, libraryRoot)
   const library = new LibraryStore(libraryRoot, { skillVersion })
   const queue = new JobQueue(jobsFile(userData))
   await queue.load()
@@ -127,6 +132,7 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner }> {
       return r.canceled ? undefined : r.filePath
     },
     openPath: p => shell.openPath(p),
+    openExternal: url => shell.openExternal(url),
     present: presentDemo,
     pump,
     cancelRunning: () => runner.cancel(),

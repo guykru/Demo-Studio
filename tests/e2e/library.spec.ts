@@ -14,10 +14,20 @@ test('card click opens detail', async () => {
     skillVersion: 'test', tests: { validator: true, walk: true, inconsistent: 0 }
   }
   await writeFile(join(root, id, 'meta.json'), JSON.stringify(meta))
+  await writeFile(join(root, id, 'demo.html'), '<!doctype html><title>x</title><h1 id="hi">Hallo Demo</h1>')
+  await writeFile(join(root, id, 'report.md'), '## Vor dem Kundentermin prüfen\n\nPreise in CHF.')
   await writeFile(join(userData, 'settings.json'), JSON.stringify({ language: 'de', libraryRoot: root }))
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`, '--no-sandbox'] })
   const win = await app.firstWindow()
   await win.getByRole('button', { name: /GitHub für Einsteiger/ }).click()
   await expect(win.getByRole('heading', { name: 'GitHub für Einsteiger' })).toBeVisible()
+  await expect(win.getByRole('heading', { name: 'Vor dem Kundentermin prüfen' })).toBeVisible()
+  const frame = win.locator('iframe')
+  await expect(frame).toHaveAttribute('src', new RegExp(`^ds-demo://${id}/demo\\.html$`))
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+  // the custom protocol serves the demo, and nothing else
+  await expect(win.frameLocator('iframe').locator('#hi')).toHaveText('Hallo Demo')
+  const status = await win.evaluate(async (u) => (await fetch(u)).status, `ds-demo://${id}/meta.json`)
+  expect(status).toBe(404)
   await app.close()
 })

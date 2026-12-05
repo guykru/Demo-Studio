@@ -31,9 +31,23 @@ async function setup(m: DemoMeta | null = meta()) {
     present: vi.fn(),
     pump: vi.fn(),
     cancelRunning: vi.fn(),
+    openExternal: vi.fn(async () => undefined),
   }
   return { deps, h: createHandlers(deps), queue, library }
 }
+
+describe('app:openExternal', () => {
+  it('opens only http(s) urls', async () => {
+    const { h, deps } = await setup()
+    expect(await h['app:openExternal']('https://docs.github.com/x')).toEqual({ ok: true })
+    expect(await h['app:openExternal']('http://example.com')).toEqual({ ok: true })
+    expect(deps.openExternal).toHaveBeenCalledTimes(2)
+    for (const bad of ['file:///etc/passwd', 'javascript:alert(1)', 'ds-demo://x/demo.html', 'nope', '', 5, null, undefined]) {
+      expect(await h['app:openExternal'](bad)).toEqual({ ok: false, reason: 'bad_url' })
+    }
+    expect(deps.openExternal).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('ipc validation', () => {
   it('jobs.add rejects invalid source with reason', async () => {

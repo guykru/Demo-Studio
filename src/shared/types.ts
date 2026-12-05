@@ -87,5 +87,9 @@ export interface StudioApi {
   }
   files: { pathFor(file: File): string }
   metrics: { summary(): Promise<{ demos: number; medianMinutes: number }> }
-  app: { onError(cb: (e: { code: string; message: string }) => void): Unsubscribe }
+  app: {
+    onError(cb: (e: { code: string; message: string }) => void): Unsubscribe
+    /** Opens an http(s) URL in the default browser; anything else yields `bad_url`. */
+    openExternal(url: string): Promise<Result>
+  }
 }
