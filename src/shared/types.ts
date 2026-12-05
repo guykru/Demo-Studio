@@ -58,6 +58,10 @@ export interface EnvStatus {
   ffmpeg: boolean
 }
 
+/** Claude Code login as main last saw it; pushed to the renderer on every change. */
+export type ClaudeLoginState = 'checking' | 'logged_in' | 'logged_out' | 'unknown' | 'missing'
+export interface ClaudeStatus { state: ClaudeLoginState }
+
 export interface Settings { language: 'de' | 'en'; libraryRoot: string }
 
 export interface HistoryEntry { at: string; kind: 'created' | 'revised'; text?: string; durationMs: number }
@@ -70,6 +74,12 @@ export interface StudioApi {
   env: {
     check(): Promise<EnvStatus>
     ensureChromium(): Promise<Result>
+    /** Current Claude Code login status as known by main. */
+    status(): Promise<ClaudeStatus>
+    /** Pushed whenever the login status changes (startup probe, focus re-check, pre-flight, build auth error). */
+    onStatus(cb: (s: ClaudeStatus) => void): Unsubscribe
+    /** Opens the OS terminal running Claude Code's own login. Takes no input; credentials never touch the app. */
+    openLogin(): Promise<Result>
   }
   jobs: {
     list(): Promise<Job[]>

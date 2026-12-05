@@ -71,6 +71,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .paused { align-self: center; width: min(760px, 100%); box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--card); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: 18px 24px; }
 .paused-title { font-weight: 600; font-size: 17px; }
 .paused-msg { margin: 4px 0 0; font-size: 15px; color: var(--text-2); }
+.paused-actions { display: flex; gap: 8px; flex: none; }
 .jobcard-msg { margin: 0; font-size: 15px; color: var(--text-3); }
 .jobcard-err { margin: 0; font-size: 13px; color: var(--text-2); word-break: break-word; }
 .jobcard-actions { display: flex; gap: 10px; justify-content: flex-end; }
@@ -129,4 +130,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 @keyframes onb-slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .onb-progress span { animation: none; width: 100%; } }
 .iconbtn { border: 0; background: transparent; color: var(--text-2); font-size: 14px; padding: 8px 12px; min-height: 36px; border-radius: var(--radius-pill); }
+.claude-status { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: #fff; color: var(--text-2); font-size: 12px; font-weight: 500; padding: 4px 11px; min-height: 28px; border-radius: var(--radius-pill); cursor: pointer; }
+.claude-status:hover { color: var(--text); }
+.claude-status .dot { width: 8px; height: 8px; border-radius: 50%; background: #AEAEB2; flex: none; }
+.claude-status[data-state='logged_in'] .dot { background: #34C759; }
+.claude-status[data-state='logged_out'] .dot, .claude-status[data-state='missing'] .dot { background: #FF3B30; }
+.claude-status[data-state='unknown'] .dot { background: #FF9F0A; }
 .iconbtn:hover { background: var(--track); color: var(--text); }

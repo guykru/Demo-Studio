@@ -16,6 +16,9 @@ test('app starts and shows library hero, window.studio exposed', async () => {
   expect(await win.evaluate(() => window.studio.queue.state())).toEqual({ paused: false, reason: null })
   expect(await win.evaluate(() => window.studio.settings.get().then(s => Object.keys(s).sort()))).toEqual(['language', 'libraryRoot'])
   expect(await win.evaluate(() => window.studio.jobs.add({ source: { kind: 'url', url: 'nope' }, language: 'de', audience: 'kunde' }))).toEqual({ ok: false, reason: 'not_url' })
+  // Login status from main is visible in the top bar from the start.
+  await expect(win.getByTestId('claude-status')).toHaveAttribute('data-state', 'logged_in')
+  expect(await win.evaluate(() => window.studio.env.status())).toEqual({ state: 'logged_in' })
   await app.close()
 })
 
@@ -28,5 +31,8 @@ test('first start without claude shows the setup instead of blocking silently', 
   await expect(win.getByRole('heading', { name: /Einrichtung\.|Setup\./ })).toBeVisible()
   await expect(win.getByRole('button', { name: /Installationsseite öffnen|Open install page/ })).toBeVisible()
   expect(await win.evaluate(() => window.studio.queue.state())).toEqual({ paused: true, reason: 'no_claude' })
+  await expect(win.getByTestId('claude-status')).toHaveAttribute('data-state', 'missing')
+  await expect(win.getByText(/Die Anmeldung ist möglich, sobald Claude Code installiert ist|You can sign in once Claude Code is installed/)).toBeVisible()
+  expect(await win.evaluate(() => window.studio.env.openLogin())).toEqual({ ok: false, reason: 'no_claude' })
   await app.close()
 })

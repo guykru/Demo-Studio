@@ -99,5 +99,16 @@
   "onb.library.title": "Library location",
   "onb.library.change": "Change folder",
   "onb.library.restart": "A change applies after restarting Demo Studio.",
-  "onb.next": "Continue"
+  "onb.next": "Continue",
+  "claude.status.logged_in": "Claude: signed in",
+  "claude.status.logged_out": "Claude: not signed in",
+  "claude.status.checking": "Claude: checking…",
+  "claude.status.unknown": "Claude: status unknown",
+  "claude.status.missing": "Claude Code missing",
+  "claude.status.hint": "Claude Code sign-in status – click to open setup",
+  "onb.login.needsClaude": "You can sign in once Claude Code is installed (step 1).",
+  "onb.login.signIn": "Sign in to Claude",
+  "onb.login.signInAgain": "Sign in again",
+  "onb.login.terminalHint": "Claude Code opens in a terminal. Sign in there and come back – the status updates automatically.",
+  "onb.login.openFailed": "The terminal could not be opened. Open it yourself, run `claude auth login` and sign in."
 }

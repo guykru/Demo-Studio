@@ -95,11 +95,20 @@ export async function checkEnvironment(opts: {
   const v = await exec(path, ['--version'], { env, timeoutMs: 15_000 })
   const line = v.stdout?.split(/\r?\n/).find(l => l.trim())
   if (v.code === 0 && line) out.claude.version = line.trim()
-  const lines: string[] = []
-  const p = await exec(path, ['-p', 'Antworte nur mit OK', '--output-format', 'json', '--max-turns', '1'],
-    { env, timeoutMs: opts.probeTimeoutMs ?? PROBE_TIMEOUT_MS, onLine: l => { lines.push(l) } })
-  out.claude.loggedIn = p.timedOut ? 'unknown' : parseLogin(p.stdout ?? '', lines.join('\n'))
+  out.claude.loggedIn = await probeLogin(path, exec, env, opts.probeTimeoutMs)
   return out
+}
+
+/**
+ * Full login probe: a one-turn `claude -p` request. Slow and makes a tiny request, but it is the only check
+ * that catches an expired OAuth session that `claude auth status` may still report as logged in.
+ */
+export async function probeLogin(claude: string, exec: Exec = defaultExec, env: NodeJS.ProcessEnv = process.env,
+  timeoutMs = PROBE_TIMEOUT_MS): Promise<boolean | 'unknown'> {
+  const lines: string[] = []
+  const p = await exec(claude, ['-p', 'Antworte nur mit OK', '--output-format', 'json', '--max-turns', '1'],
+    { env, timeoutMs, onLine: l => { lines.push(l) } })
+  return p.timedOut ? 'unknown' : parseLogin(p.stdout ?? '', lines.join('\n'))
 }
 
 function parseLogin(stdout: string, allOutput = ''): boolean | 'unknown' {

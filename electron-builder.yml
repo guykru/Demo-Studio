@@ -27,6 +27,9 @@ mac:
     - target: dmg
       arch: [arm64, x64]   # CI overrides with --arm64 / --x64: ffmpeg-static ships only the host-arch binary
   artifactName: "${productName}-${version}-${arch}.${ext}"
+  # "Bei Claude anmelden" asks Terminal (via osascript) to run Claude Code's own login; macOS shows this text.
+  extendInfo:
+    NSAppleEventsUsageDescription: "Demo Studio öffnet das Terminal, damit du dich dort bei Claude Code anmelden kannst. / Demo Studio opens Terminal so you can sign in to Claude Code there."
 dmg:
   sign: false
 win:

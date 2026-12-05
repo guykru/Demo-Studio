@@ -2,7 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { checkEnvironment, findClaude, supportsPermissionPrompts } from './env/check'
+import { checkEnvironment, findClaude, probeLogin, supportsPermissionPrompts } from './env/check'
+import { cheapLoginCheck, findOnPath, launchDetached, LoginMonitor, loginCommand, supportsAuthStatus } from './env/login'
 import { ensureChromium, resolveRuntime } from './env/runtime'
 import { handleDemoProtocol, registerDemoScheme } from './demo-protocol'
 import { registerIpc } from './ipc'
@@ -15,6 +16,7 @@ import { JobQueue } from './queue/queue'
 import { ClaudeRunner } from './runner/runner'
 import { defaultLanguage, SettingsStore } from './settings'
 import type { RuntimePaths } from './runner/runtime-types'
+import type { EnvStatus, Result } from '../shared/types'
 
 /** SIGINT → SIGKILL escalation in the runner. */
 const KILL_GRACE_MS = 5_000
@@ -25,6 +27,8 @@ const QUIT_WAIT_MS = 12_000
 registerDemoScheme(protocol)
 
 let mainWindow: BrowserWindow | null = null
+/** Claude Code login status; created in bootstrap (before the window). */
+let loginMonitor: LoginMonitor | null = null
 
 /** Keeps a window on file:// content; external http(s) links open in the system browser. */
 function lockNavigation(win: BrowserWindow): void {
@@ -60,6 +64,8 @@ function createWindow(): BrowserWindow {
   const indexFile = join(__dirname, '../renderer/index.html')
   lockAppNavigation(win, devUrl ?? pathToFileURL(indexFile).href, devUrl)
   win.on('closed', () => { if (mainWindow === win) mainWindow = null })
+  // Back from the terminal (e.g. just logged in): cheap, throttled re-check.
+  win.on('focus', () => { void loginMonitor?.onFocus() })
   if (process.env['ELECTRON_RENDERER_URL']) void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
   mainWindow = win
@@ -103,7 +109,30 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
   })
   const runtime = resolve(await findClaude())
   runtime.permissionPrompts = await supportsPermissionPrompts(runtime.claude)
+  let authStatus = await supportsAuthStatus(runtime.claude)
   if (!runtime.claude) queue.setPaused('no_claude')
+
+  /** Re-resolves claude (it may have been installed since startup); returns the found binary or null. */
+  const refreshClaude = async (): Promise<string | null> => {
+    const found = await findClaude()
+    if (found) {
+      Object.assign(runtime, resolve(found), { permissionPrompts: await supportsPermissionPrompts(found) })
+      authStatus = await supportsAuthStatus(found)
+    }
+    return found
+  }
+  const monitor = new LoginMonitor({
+    cheap: async () => {
+      if (!runtime.claude) await refreshClaude()
+      const claude = runtime.claude
+      return cheapLoginCheck({ claude, authStatus, probe: () => probeLogin(claude) })
+    },
+    full: async () => {
+      if (!runtime.claude) await refreshClaude()
+      return runtime.claude ? probeLogin(runtime.claude) : 'missing'
+    },
+  })
+  loginMonitor = monitor
 
   const runner = new ClaudeRunner({
     queue, library, runtime, skillDir, jobsRoot: jobsRoot(userData), libraryRoot, killGraceMs: KILL_GRACE_MS,
@@ -114,9 +143,24 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
       console.error('persist_failed', e)
       send('app:error', { code: 'persist_failed', message: e.message })
     },
+    // Logged out: keep the job waiting and pause with 'login' instead of letting the build fail.
+    preflight: async () => {
+      const r = await monitor.check('cheap')
+      return r === false ? 'login' : r === 'missing' ? 'no_claude' : null
+    },
   })
   queue.on('changed', () => send('jobs:changed', queue.list()))
   queue.on('paused', (s: unknown) => send('queue:state', s))
+  runner.on('finished', (_id: string, state: string) => { if (state === 'needs_login') monitor.markAuthFailed() })
+  monitor.on('status', (st: unknown) => {
+    send('env:status', st)
+    // A successful re-check (focus, pre-flight, "Erneut prüfen") ends a login/no-claude pause.
+    const { reason } = queue.pauseState()
+    if (monitor.status.state === 'logged_in' && runtime.claude && (reason === 'login' || reason === 'no_claude')) {
+      queue.setPaused(null)
+      pump()
+    }
+  })
   runner.on('progress', (id: string, stage: string, detail?: string) => send('jobs:progress', { id, stage, detail }))
 
   const resume = (): void => {
@@ -127,12 +171,28 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
   registerIpc(ipcMain, {
     queue, library, metrics, settings,
     checkEnv: async () => {
-      // Re-resolve: claude may have been installed or logged in since startup.
-      const found = await findClaude()
-      if (found) Object.assign(runtime, resolve(found), { permissionPrompts: await supportsPermissionPrompts(found) })
-      const status = await checkEnvironment({ runtime, claudePath: found ?? undefined })
+      // Re-resolve: claude may have been installed or logged in since startup. Full probe (catches an expired OAuth session).
+      const check: Promise<{ found: string | null; status: EnvStatus }> = (async () => {
+        const found = await refreshClaude()
+        return { found, status: await checkEnvironment({ runtime, claudePath: found ?? undefined }) }
+      })()
+      await monitor.check('full', async () => {
+        const { status } = await check
+        return status.claude.path ? status.claude.loggedIn : 'missing'
+      })
+      const { found, status } = await check
       if (found && status.claude.loggedIn !== false) resume()
       return status
+    },
+    loginStatus: () => monitor.status,
+    openLogin: async (): Promise<Result> => {
+      if (!runtime.claude) await refreshClaude()
+      if (!runtime.claude) return { ok: false, reason: 'no_claude' }
+      const linuxTerminal = process.platform === 'linux' ? await findOnPath('x-terminal-emulator') : null
+      const cmd = loginCommand(process.platform, runtime.claude, { linuxTerminal })
+      if (!cmd) return { ok: false, reason: process.platform === 'win32' ? 'unsafe_path' : 'no_terminal' }
+      monitor.resetThrottle()
+      return launchDetached(cmd)
     },
     ensureChromium: async () => { await ensureChromium({ userData, runtime }) },
     libraryRoot: () => libraryRoot,

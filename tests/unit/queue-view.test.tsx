@@ -88,6 +88,21 @@ describe('Queue view', () => {
     await waitFor(() => expect(api.env.check).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(api.queue.state).toHaveBeenCalledTimes(2))
   })
+  it('a login pause offers Claude Code\'s own login from the banner', async () => {
+    const api = mockStudio([job({ state: 'waiting' })], undefined, { paused: true, reason: 'login' })
+    const openLogin = vi.fn().mockResolvedValue({ ok: true })
+    Object.assign(api.env, { openLogin })
+    await openQueue()
+    fireEvent.click(await screen.findByRole('button', { name: 'Bei Claude anmelden' }))
+    await waitFor(() => expect(openLogin).toHaveBeenCalledWith())
+    expect(await screen.findByText(/Im Terminal öffnet sich Claude Code/)).toBeTruthy()
+  })
+  it('no login button for a usage-limit pause', async () => {
+    mockStudio([], undefined, { paused: true, reason: 'limit' })
+    await openQueue()
+    await screen.findByRole('status')
+    expect(screen.queryByRole('button', { name: 'Bei Claude anmelden' })).toBeNull()
+  })
   it('shows the usage-limit reason and no banner when not paused', async () => {
     mockStudio([], undefined, { paused: true, reason: 'limit' })
     await openQueue()

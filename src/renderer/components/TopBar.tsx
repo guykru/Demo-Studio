@@ -1,4 +1,5 @@
-import type { Lang } from '../i18n'
+import type { ClaudeStatus } from '../../shared/types'
+import type { Key, Lang } from '../i18n'
 import { useT } from '../i18n'
 import { PillButton } from './PillButton'
 import { Segmented } from './Segmented'
@@ -13,8 +14,11 @@ export function TopBar(props: {
   onNewDemo: () => void
   onLang: (l: Lang) => void
   onSetup: () => void
+  /** Claude Code login status pushed by main; undefined until the first status arrives. */
+  claude?: ClaudeStatus
 }) {
   const t = useT()
+  const claudeState = props.claude?.state ?? 'checking'
   return (
     <header className="topbar">
       <div className="brand">
@@ -41,6 +45,10 @@ export function TopBar(props: {
           onChange={props.onLang}
           options={[{ value: 'de', label: 'DE' }, { value: 'en', label: 'EN' }]}
         />
+        <button type="button" className="claude-status" data-testid="claude-status" data-state={claudeState}
+          title={t('claude.status.hint')} onClick={props.onSetup}>
+          <span className="dot" aria-hidden="true" />{t(`claude.status.${claudeState}` as Key)}
+        </button>
         <button type="button" className="iconbtn" onClick={props.onSetup}><span aria-hidden="true">⚙ </span>{t('nav.setup')}</button>
         <PillButton onClick={props.onNewDemo}>{t('nav.newDemo')}</PillButton>
       </div>
