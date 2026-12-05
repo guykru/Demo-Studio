@@ -1,8 +1,12 @@
 import { basename } from 'node:path'
 import type { Job } from '../../shared/types'
 
+/**
+ * Tools the build may use without a prompt. `Agent` runs subagents (parallel fact-check, see the skill's
+ * DESKTOP.md); Claude Code before v2.1.63 called it `Task`, which newer versions still accept as an alias.
+ */
 export const ALLOWED =
-  'Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,Bash(node *),Bash(python *),Bash(python3 *),Bash(ffmpeg *),Bash(ls *),Bash(mkdir *),Bash(cp *)'
+  'Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,Agent,Task,Bash(node *),Bash(python *),Bash(python3 *),Bash(ffmpeg *),Bash(ls *),Bash(mkdir *),Bash(cp *)'
 
 /** Base name of a video path, independent of the host platform's separator. */
 export function inputBasename(p: string): string {

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import type { Job, JobState, Stage } from '../../shared/types'
 import type { JobQueue } from '../queue/queue'
 import type { LibraryStore } from '../library/store'
+import { advanceStageTimes, closeStageTimes } from '../../shared/stage-times'
 import { buildClaudeArgs } from './args'
 import { mapResult, parseStreamLine, type StreamEvent } from './stream'
 import { buildEnv, prepareWorkdir } from './workdir'
@@ -101,7 +102,7 @@ export class ClaudeRunner extends EventEmitter {
   private async run(run: NonNullable<ClaudeRunner['current']>): Promise<void> {
     const { queue, runtime } = this.opts
     const id = run.job.id
-    queue.update(id, { state: 'running', startedAt: new Date().toISOString() })
+    queue.update(id, { state: 'running', startedAt: new Date().toISOString(), stageTimes: undefined })
     const job = queue.list().find(j => j.id === id) ?? run.job
     run.job = job
     const wd = await prepareWorkdir(job, this.opts.skillDir, this.opts.jobsRoot, runtime, this.opts.libraryRoot)
@@ -163,7 +164,10 @@ export class ClaudeRunner extends EventEmitter {
         if (key === lastStatus || !STAGES.includes(s.stage as Stage)) return
         lastStatus = key
         const detail = typeof s.detail === 'string' ? s.detail.slice(0, 200) : undefined
-        queue.update(id, { stage: s.stage as Stage, detail })
+        const stage = s.stage as Stage
+        // Stage timing as main observes it (poll granularity): a new stage closes the previous one.
+        const prev = queue.list().find(j => j.id === id)?.stageTimes
+        queue.update(id, { stage, detail, stageTimes: advanceStageTimes(prev, stage, new Date().toISOString()) })
         this.emit('progress', id, s.stage, detail)
       } catch { /* not written yet or partial */ }
     }
@@ -183,8 +187,10 @@ export class ClaudeRunner extends EventEmitter {
     if (this.current !== run) return
     this.current = null
     if (run.killTimer) clearTimeout(run.killTimer)
+    const endedAt = new Date().toISOString()
+    const stageTimes = closeStageTimes(this.opts.queue.list().find(j => j.id === run.job.id)?.stageTimes, endedAt)
     this.opts.queue.update(run.job.id, {
-      state, endedAt: new Date().toISOString(),
+      state, endedAt, ...(stageTimes ? { stageTimes } : {}),
       ...(error ? { error } : {}), ...(demoId ? { demoId } : {}),
     })
     this.emit('finished', run.job.id, state, error)

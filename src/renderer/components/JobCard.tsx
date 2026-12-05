@@ -2,16 +2,12 @@ import { useEffect, useState } from 'react'
 import type { Job } from '../../shared/types'
 import { useT, type Key } from '../i18n'
 import { PillButton } from './PillButton'
-import { StageBar } from './StageBar'
+import { StageBar, formatElapsed } from './StageBar'
 
 const RETRYABLE = new Set(['failed', 'interrupted', 'needs_login', 'paused_limit'])
 const MESSAGE = new Set(['waiting', 'failed', 'interrupted', 'needs_login', 'paused_limit', 'cancelled'])
 
-export function formatElapsed(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000))
-  const m = Math.floor(s / 60)
-  return `${m}:${String(s % 60).padStart(2, '0')}`
-}
+export { formatElapsed }
 
 export function sourceTitle(job: Job): string {
   const s = job.input.source
@@ -43,7 +39,7 @@ export function JobCard({ job, onCancel, onRetry }: { job: Job; onCancel: (id: s
           </div>
         </div>
       </div>
-      <StageBar stage={job.stage} finished={job.state === 'done'} />
+      <StageBar stage={job.stage} finished={job.state === 'done'} times={job.stageTimes} now={end} />
       {job.detail && job.state === 'running' && <div className="jobcard-detail">{job.detail}</div>}
       {MESSAGE.has(job.state) && <p className="jobcard-msg">{t(`state.${job.state}` as Key)}</p>}
       {job.state === 'failed' && job.error && <p className="jobcard-err">{job.error}</p>}

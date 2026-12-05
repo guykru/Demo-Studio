@@ -32,6 +32,13 @@ describe('buildClaudeArgs', () => {
     expect(a[a.indexOf('--permission-mode') + 1]).toBe('acceptEdits')
     expect(a).not.toContain('--permission-prompts')
   })
+  it('allows the subagent tool (Agent, and its older name Task) for the parallel fact-check', () => {
+    const tools = ALLOWED.split(',')
+    expect(tools).toContain('Agent')
+    expect(tools).toContain('Task')
+    for (const t of ['Read', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'Bash(node *)']) expect(tools).toContain(t)
+    expect(tools.some(t => t === 'Bash' || t === 'Bash(*)')).toBe(false)
+  })
   it('passes --permission-prompts none only when the installed claude supports it', () => {
     const a = buildClaudeArgs(job(), { permissionPrompts: true })
     expect(a[a.indexOf('--permission-prompts') + 1]).toBe('none')
