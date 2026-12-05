@@ -4,6 +4,7 @@ import { BuildToast } from './components/BuildToast'
 import { TopBar } from './components/TopBar'
 import { detectLanguage, LangContext, translate, type Lang } from './i18n'
 import { Library } from './views/Library'
+import { Queue } from './views/Queue'
 
 export type View = { kind: 'library' } | { kind: 'queue' } | { kind: 'detail'; id: string }
 
@@ -11,11 +12,7 @@ const useLang = (): Lang => useContext(LangContext)
 
 const FINISHED = new Set(['done', 'failed', 'cancelled'])
 
-// Placeholders: Task 9 replaces Queue (and the add dialog), Task 10 replaces Detail.
-function Queue() { return <div className="placeholder"><h1>{translate(useLang(), 'nav.queue')}</h1><p>{translate(useLang(), 'queue.placeholder')}</p></div> }
-function NewDemoPlaceholder({ onClose }: { onClose: () => void }) {
-  return <div className="placeholder" role="dialog"><p>{translate(useLang(), 'newDemo.placeholder')}</p><button className="linkbtn" onClick={onClose}>{translate(useLang(), 'nav.back')}</button></div>
-}
+// Placeholder: Task 10 replaces Detail.
 function Detail({ id, onBack }: { id: string; onBack: () => void }) {
   const lang = useLang()
   const [meta, setMeta] = useState<DemoMeta | null>(null)
@@ -32,7 +29,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
 export function App() {
   const [lang, setLang] = useState<Lang>(() => detectLanguage(navigator.language))
   const [view, setView] = useState<View>({ kind: 'library' })
-  const [newDemo, setNewDemo] = useState(false)
+  const [focusSignal, setFocusSignal] = useState(0)
   const [jobs, setJobs] = useState<Job[]>([])
   const [progress, setProgress] = useState<{ id: string; stage: Stage; detail?: string } | null>(null)
 
@@ -52,7 +49,8 @@ export function App() {
   const unfinished = useMemo(() => jobs.filter((j) => !FINISHED.has(j.state)).length, [jobs])
   const running = jobs.find((j) => j.state === 'running')
   const stage: Stage | undefined = running ? (progress?.id === running.id ? progress.stage : running.stage) : undefined
-  const go = (v: View) => { setNewDemo(false); setView(v) }
+  const go = (v: View) => setView(v)
+  const newDemo = () => { setView({ kind: 'queue' }); setFocusSignal((n) => n + 1) }
 
   return (
     <LangContext.Provider value={lang}>
@@ -62,12 +60,11 @@ export function App() {
           queueCount={unfinished}
           lang={lang}
           onTab={(t) => go({ kind: t })}
-          onNewDemo={() => setNewDemo(true)}
+          onNewDemo={newDemo}
           onLang={changeLang}
         />
-        {newDemo ? <NewDemoPlaceholder onClose={() => setNewDemo(false)} />
-          : view.kind === 'library' ? <Library onOpen={(id) => go({ kind: 'detail', id })} onNewDemo={() => setNewDemo(true)} />
-          : view.kind === 'queue' ? <Queue />
+        {view.kind === 'library' ? <Library onOpen={(id) => go({ kind: 'detail', id })} onNewDemo={newDemo} />
+          : view.kind === 'queue' ? <Queue jobs={jobs} uiLang={lang} focusSignal={focusSignal} />
           : <Detail id={view.id} onBack={() => go({ kind: 'library' })} />}
         {running && stage && <BuildToast stage={stage} detail={progress?.id === running.id ? progress.detail : running.detail} />}
       </div>

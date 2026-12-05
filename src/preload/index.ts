@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { StudioApi } from '../shared/types'
 
 const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(channel, ...args) as Promise<T>
@@ -27,6 +27,7 @@ const api: StudioApi = {
     openFolder: id => invoke('library:openFolder', id),
   },
   settings: { get: () => invoke('settings:get'), set: s => invoke('settings:set', s) },
+  files: { pathFor: file => webUtils.getPathForFile(file) },
   metrics: { summary: () => invoke('metrics:summary') },
   app: { onError: cb => subscribe('app:error', cb) },
 }

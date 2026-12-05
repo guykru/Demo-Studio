@@ -85,6 +85,7 @@ export interface StudioApi {
     get(): Promise<Settings>
     set(s: Partial<Settings>): Promise<Settings>
   }
+  files: { pathFor(file: File): string }
   metrics: { summary(): Promise<{ demos: number; medianMinutes: number }> }
   app: { onError(cb: (e: { code: string; message: string }) => void): Unsubscribe }
 }
