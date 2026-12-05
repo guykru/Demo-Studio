@@ -13,6 +13,7 @@ export interface IpcDeps {
   }
   metrics: { summary(): Promise<{ demos: number; medianMinutes: number }> }
   settings: { get(): Promise<Settings>; set(s: Partial<Settings>): Promise<Settings> }
+  /** Re-checks claude and login; resumes a paused queue when claude is found and not logged out. */
   checkEnv(): Promise<EnvStatus>
   ensureChromium(): Promise<unknown>
   libraryRoot(): string
@@ -20,7 +21,7 @@ export interface IpcDeps {
   showSaveDialog(defaultName: string): Promise<string | undefined>
   openPath(path: string): Promise<string>
   present(htmlPath: string): void
-  /** Start the next waiting job if the queue is not paused. Must NOT clear a needs_login/paused_limit pause. */
+  /** Start the next waiting job if the queue is not paused. Must NOT clear a needs_login/paused_limit pause (checkEnv does that). */
   pump(): void
   /** Cancel the job currently executing in the runner (kills the claude process). */
   cancelRunning(): void
@@ -93,9 +94,15 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
     },
     'jobs:retry': async (id) => {
       if (typeof id === 'string') d.queue.retry(id)
+      // A login/limit/no-claude pause only ends after a fresh environment check (which resumes the queue when OK).
+      const { reason } = d.queue.pauseState()
+      if (reason && reason !== 'quit') {
+        try { await d.checkEnv() } catch (e) { console.error('env check on retry', e) }
+      }
       d.pump()
       return { ok: true }
     },
+    'queue:state': async () => d.queue.pauseState(),
     'library:list': async () => d.library.list(),
     'library:get': async (x) => {
       const r = await withDemo(x)
@@ -132,13 +139,19 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
         const v = validateSource(meta.sourceUrl)
         if (v.ok) source = v.source
       }
+      // The latest job that produced (or revised) this demo.
+      const origin = d.queue.list().reverse().find(j => j.demoId === r.id)
       // File-sourced demos carry no sourceUrl: reuse the source of the job that produced the demo.
-      source ??= d.queue.list().reverse().find(j => j.demoId === r.id)?.input.source
+      source ??= origin?.input.source
       if (!source) return fail('no_source')
       const job = d.queue.add({
         source, language: meta.language, audience: meta.audience, reviseDemoId: r.id, reviseText: text.trim().slice(0, 5000),
       })
-      if (meta.sessionId) d.queue.update(job.id, { sessionId: meta.sessionId })
+      // Resume only where the session lives: Claude Code keeps sessions per directory, so the revise
+      // runs in the original workdir. Without it, a fresh run revises the copied demo.html instead.
+      if (origin) {
+        d.queue.update(job.id, { workdirOf: origin.workdirOf ?? origin.id, ...(meta.sessionId ? { sessionId: meta.sessionId } : {}) })
+      }
       d.pump()
       const fresh: Job = d.queue.list().find(j => j.id === job.id) ?? job
       return { ok: true, job: fresh }

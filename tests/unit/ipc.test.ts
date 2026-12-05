@@ -104,14 +104,13 @@ describe('ipc validation', () => {
     expect(await h['library:revise'](ID, 'hi')).toEqual({ ok: false, reason: 'not_found' })
     expect(await h['library:present'](ID)).toEqual({ ok: false, reason: 'not_found' })
   })
-  it('revise queues job with source, sessionId, reviseDemoId', async () => {
+  it('revise queues job with source and reviseDemoId', async () => {
     const { h, queue } = await setup()
     expect(await h['library:revise'](ID, '  ')).toEqual({ ok: false, reason: 'empty_text' })
     const r = await h['library:revise'](ID, 'mehr Kapitel') as { ok: true; job: { id: string } }
     expect(r.ok).toBe(true)
     const j = queue.list()[0]
     expect(j.input).toMatchObject({ source: { kind: 'url', url: 'https://example.com/v' }, language: 'en', audience: 'intern', reviseDemoId: ID, reviseText: 'mehr Kapitel' })
-    expect(j.sessionId).toBe('sess-1')
   })
   it('revise of file-sourced demo reuses the original job source', async () => {
     const { h, queue } = await setup(meta({ sourceUrl: undefined }))
@@ -124,14 +123,70 @@ describe('ipc validation', () => {
     const { h } = await setup(meta({ sourceUrl: undefined }))
     expect(await h['library:revise'](ID, 'x')).toEqual({ ok: false, reason: 'no_source' })
   })
-  it('retry and revise only pump the queue, never unpause it', async () => {
+  it('revise only pumps the queue, never unpauses it', async () => {
     const { h, deps, queue } = await setup()
-    queue.paused = true
-    const j = queue.add({ source: { kind: 'url', url: 'https://a.b' }, language: 'de', audience: 'kunde' })
-    await h['jobs:retry'](j.id)
+    queue.setPaused('login')
     await h['library:revise'](ID, 'x')
     expect(queue.paused).toBe(true)
-    expect(deps.pump).toHaveBeenCalledTimes(2)
+    expect(deps.checkEnv).not.toHaveBeenCalled()
+    expect(deps.pump).toHaveBeenCalledTimes(1)
+  })
+  it('retry while the queue is paused for login/limit re-checks the environment before pumping', async () => {
+    for (const reason of ['login', 'limit', 'no_claude'] as const) {
+      const { h, deps, queue } = await setup()
+      queue.setPaused(reason)
+      const j = queue.add({ source: { kind: 'url', url: 'https://a.b' }, language: 'de', audience: 'kunde' })
+      queue.update(j.id, { state: reason === 'limit' ? 'paused_limit' : 'needs_login' })
+      vi.mocked(deps.checkEnv).mockImplementationOnce(async () => {
+        expect(queue.list()[0].state).toBe('waiting')
+        queue.paused = false
+        return { claude: { path: '/c', loggedIn: true }, chromium: true, python: true, ffmpeg: true }
+      })
+      await h['jobs:retry'](j.id)
+      expect(deps.checkEnv).toHaveBeenCalledTimes(1)
+      expect(deps.pump).toHaveBeenCalled()
+      expect(queue.paused).toBe(false)
+    }
+  })
+  it('retry does not re-check when the queue is running or paused for quit', async () => {
+    const { h, deps, queue } = await setup()
+    const j = queue.add({ source: { kind: 'url', url: 'https://a.b' }, language: 'de', audience: 'kunde' })
+    queue.update(j.id, { state: 'failed' })
+    await h['jobs:retry'](j.id)
+    queue.setPaused('quit')
+    await h['jobs:retry'](j.id)
+    expect(deps.checkEnv).not.toHaveBeenCalled()
+  })
+  it('retry survives a failing environment check', async () => {
+    const { h, deps, queue } = await setup()
+    queue.setPaused('login')
+    vi.mocked(deps.checkEnv).mockRejectedValueOnce(new Error('boom'))
+    expect(await h['jobs:retry']('zzz')).toEqual({ ok: true })
+    expect(deps.pump).toHaveBeenCalled()
+  })
+  it('queue:state reports the pause reason', async () => {
+    const { h, queue } = await setup()
+    expect(await h['queue:state']!()).toEqual({ paused: false, reason: null })
+    queue.setPaused('limit')
+    expect(await h['queue:state']!()).toEqual({ paused: true, reason: 'limit' })
+  })
+  it('revise reuses the workdir and session of the job that built the demo', async () => {
+    const { h, queue } = await setup()
+    const orig = queue.add({ source: { kind: 'url', url: 'https://example.com/v' }, language: 'en', audience: 'intern' })
+    queue.update(orig.id, { state: 'done', demoId: ID })
+    await h['library:revise'](ID, 'eins')
+    const r1 = queue.list()[1]
+    expect(r1).toMatchObject({ workdirOf: orig.id, sessionId: 'sess-1' })
+    queue.update(r1.id, { state: 'done', demoId: ID })
+    await h['library:revise'](ID, 'zwei')
+    expect(queue.list()[2]).toMatchObject({ workdirOf: orig.id, sessionId: 'sess-1' })
+  })
+  it('revise without a known original workdir starts fresh (no session resume)', async () => {
+    const { h, queue } = await setup()
+    await h['library:revise'](ID, 'x')
+    const j = queue.list()[0]
+    expect(j.workdirOf).toBeUndefined()
+    expect(j.sessionId).toBeUndefined()
   })
   it('cancel of the running job stops the runner; of a waiting job does not', async () => {
     const { h, deps, queue } = await setup()

@@ -11,7 +11,9 @@ export async function prepareWorkdir(
 ): Promise<string> {
   const rev = job.input.reviseDemoId
   if (rev && !UUID_RE.test(rev)) throw new Error('bad_id')
-  const wd = join(jobsRoot, job.id)
+  if (job.workdirOf !== undefined && !UUID_RE.test(job.workdirOf)) throw new Error('bad_id')
+  // A revise runs in the original job's directory: Claude Code finds sessions (--resume) per project directory.
+  const wd = join(jobsRoot, job.workdirOf ?? job.id)
   await mkdir(wd, { recursive: true })
   await cp(skillDir, join(wd, '.claude', 'skills', 'demo-from-video'), { recursive: true })
   await writeFile(join(wd, '.claude', 'settings.json'), JSON.stringify({ permissions: { denyInsteadOfPrompting: true } }, null, 2))

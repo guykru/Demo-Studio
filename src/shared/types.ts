@@ -27,7 +27,13 @@ export interface Job {
   error?: string
   sessionId?: string
   demoId?: string
+  /** Revise only: id of the job whose working directory the revise runs in (Claude Code keeps sessions per directory). */
+  workdirOf?: string
 }
+
+/** Why the queue does not start the next job. `other` covers a pause without a known reason. */
+export type PauseReason = 'login' | 'limit' | 'no_claude' | 'quit' | 'other'
+export interface QueueState { paused: boolean; reason: PauseReason | null }
 
 export interface DemoMeta {
   id: string
@@ -72,6 +78,10 @@ export interface StudioApi {
     retry(id: string): Promise<Result>
     onChanged(cb: (jobs: Job[]) => void): Unsubscribe
     onProgress(cb: (p: { id: string; stage: Stage; detail?: string }) => void): Unsubscribe
+  }
+  queue: {
+    state(): Promise<QueueState>
+    onState(cb: (s: QueueState) => void): Unsubscribe
   }
   library: {
     list(): Promise<DemoMeta[]>

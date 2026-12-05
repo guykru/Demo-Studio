@@ -49,6 +49,21 @@ describe('JobQueue', () => {
     q.update(a.id, { state: 'done' })
     expect(q.next()?.id).toBe(b.id)
   })
+  it('tracks a pause reason and emits paused on change', async () => {
+    const q = new JobQueue(await file())
+    const seen: unknown[] = []
+    q.on('paused', s => seen.push(s))
+    expect(q.pauseState()).toEqual({ paused: false, reason: null })
+    q.setPaused('login')
+    expect(q.paused).toBe(true)
+    expect(q.pauseState()).toEqual({ paused: true, reason: 'login' })
+    q.setPaused('login')
+    q.paused = false
+    expect(q.pauseState()).toEqual({ paused: false, reason: null })
+    q.paused = true
+    expect(q.pauseState().reason).toBe('other')
+    expect(seen).toEqual([{ paused: true, reason: 'login' }, { paused: false, reason: null }, { paused: true, reason: 'other' }])
+  })
   it('cancel of waiting job sets cancelled', async () => {
     const q = new JobQueue(await file())
     const a = q.add(input)

@@ -98,6 +98,58 @@ describe('ClaudeRunner', () => {
     expect(alive(child)).toBe(false)
     expect(get(job).state).toBe('cancelled')
   })
+  it('cancel("interrupted") ends the job as interrupted (retryable), not cancelled', async () => {
+    clear(); withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_SLEEP_MS: '60000' })
+    const job = add(); const f = finished(runner); runner.start(job)
+    for (let i = 0; i < 100 && !(runner as unknown as { current?: { child?: unknown } }).current?.child; i++) await new Promise(r => setTimeout(r, 20))
+    runner.cancel('interrupted')
+    expect(await f).toMatchObject({ state: 'interrupted' })
+    expect(get(job).state).toBe('interrupted')
+  })
+  it('forceKill() kills the running tree at once', async () => {
+    clear(); const pidFile = join(base, 'child.pid')
+    withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_SLEEP_MS: '60000', FAKE_IGNORE_SIGINT: '1', FAKE_CHILD_PID_FILE: pidFile })
+    const r2 = mk({ killGraceMs: 60_000 })
+    const job = add(); const f = finished(r2); r2.start(job)
+    for (let i = 0; i < 100; i++) { await new Promise(r => setTimeout(r, 50)); try { await readFile(pidFile); break } catch { /* wait */ } }
+    r2.cancel('interrupted')
+    r2.forceKill()
+    expect(await f).toMatchObject({ state: 'interrupted' })
+    await new Promise(r => setTimeout(r, 200))
+    expect(alive(Number(await readFile(pidFile, 'utf8')))).toBe(false)
+  })
+  it('revise runs --resume in the workdir of the original job', async () => {
+    clear(); const log = join(base, 'calls.jsonl')
+    withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_WRITE_OUTPUT: '1', FAKE_ARGS_LOG: log })
+    const orig = add(); let f = finished(runner); runner.start(orig); await f
+    const demoId = get(orig).demoId!
+    const rev = queue.add({ source: { kind: 'url', url: 'https://x.test/v' }, language: 'de', audience: 'kunde', reviseDemoId: demoId, reviseText: 'kürzer' })
+    queue.update(rev.id, { sessionId: 'sess-123', workdirOf: orig.id })
+    f = finished(runner); runner.start(get(rev))
+    expect(await f).toMatchObject({ state: 'done' })
+    const calls = (await readFile(log, 'utf8')).trim().split('\n').map(l => JSON.parse(l))
+    expect(calls).toHaveLength(2)
+    expect(calls[1].cwd).toBe(calls[0].cwd)
+    expect(calls[1].cwd).toBe(join(jobsRoot, orig.id))
+    expect(calls[1].args).toContain('--resume')
+  })
+  it('falls back to a fresh run when the resumed session is not found', async () => {
+    clear(); const log = join(base, 'calls.jsonl')
+    withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_WRITE_OUTPUT: '1' })
+    const orig = add(); let f = finished(runner); runner.start(orig); await f
+    const demoId = get(orig).demoId!
+    withEnv({ FAKE_ARGS_LOG: log, FAKE_RESUME_NOT_FOUND: '1' })
+    const rev = queue.add({ source: { kind: 'url', url: 'https://x.test/v' }, language: 'de', audience: 'kunde', reviseDemoId: demoId, reviseText: 'kürzer' })
+    queue.update(rev.id, { sessionId: 'gone', workdirOf: orig.id })
+    f = finished(runner); runner.start(get(rev))
+    expect(await f).toMatchObject({ state: 'done' })
+    const calls = (await readFile(log, 'utf8')).trim().split('\n').map(l => JSON.parse(l))
+    expect(calls).toHaveLength(2)
+    expect(calls[0].args).toContain('--resume')
+    expect(calls[1].args).not.toContain('--resume')
+    expect(calls[1].args[1]).toContain('Überarbeite die Demo in output/: kürzer')
+    expect(get(rev)).toMatchObject({ state: 'done', demoId, sessionId: 'sess-123' })
+  })
   it('escalates to tree kill when SIGINT is ignored', async () => {
     clear(); const pidFile = join(base, 'child.pid')
     withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_SLEEP_MS: '60000', FAKE_IGNORE_SIGINT: '1', FAKE_CHILD_PID_FILE: pidFile })

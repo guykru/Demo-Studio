@@ -4,7 +4,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JobQueue } from '../../src/main/queue/queue'
-import { wireQueue } from '../../src/main/orchestrator'
+import { gracefulQuit, wireQueue } from '../../src/main/orchestrator'
 
 const input = { source: { kind: 'url' as const, url: 'https://a.b' }, language: 'de', audience: 'kunde' as const }
 const tick = () => new Promise(r => setTimeout(r, 20))
@@ -41,6 +41,16 @@ describe('wireQueue', () => {
     expect(queue.paused).toBe(true)
     expect(runner.start).not.toHaveBeenCalled()
   })
+  it('records login and limit as the pause reason', async () => {
+    const { queue, runner } = await setup()
+    queue.paused = true
+    const a = queue.add(input)
+    runner.emit('finished', a.id, 'needs_login')
+    expect(queue.pauseState()).toEqual({ paused: true, reason: 'login' })
+    queue.paused = false
+    runner.emit('finished', a.id, 'paused_limit')
+    expect(queue.pauseState()).toEqual({ paused: true, reason: 'limit' })
+  })
   it('records metrics for done jobs only', async () => {
     const { queue, runner, metrics } = await setup()
     queue.paused = true
@@ -55,5 +65,46 @@ describe('wireQueue', () => {
     wireQueue({ queue, runner: Object.assign(new EventEmitter(), { isBusy: false, start: vi.fn() }), metrics: { record: vi.fn() as never }, onPersistError: cb })
     const e = new Error('disk'); queue.emit('persistError', e)
     expect(cb).toHaveBeenCalledWith(e)
+  })
+})
+
+describe('gracefulQuit', () => {
+  const fakeRunner = (busy: boolean) => Object.assign(new EventEmitter(), {
+    isBusy: busy, cancel: vi.fn(), forceKill: vi.fn(),
+  })
+  it('pauses the queue and returns at once when idle', async () => {
+    const queue = new JobQueue(join(await mkdtemp(join(tmpdir(), 'o-')), 'jobs.json'))
+    const runner = fakeRunner(false)
+    await gracefulQuit({ queue, runner, waitMs: 1000 })
+    expect(queue.pauseState()).toEqual({ paused: true, reason: 'quit' })
+    expect(runner.cancel).not.toHaveBeenCalled()
+  })
+  it('cancels the running job as interrupted and waits for it to finish', async () => {
+    const queue = new JobQueue(join(await mkdtemp(join(tmpdir(), 'o-')), 'jobs.json'))
+    const runner = fakeRunner(true)
+    runner.cancel.mockImplementation(() => { setTimeout(() => runner.emit('finished', 'x', 'interrupted'), 30) })
+    let done = false
+    const p = gracefulQuit({ queue, runner, waitMs: 5000 }).then(() => { done = true })
+    expect(queue.paused).toBe(true)
+    expect(runner.cancel).toHaveBeenCalledWith('interrupted')
+    await new Promise(r => setTimeout(r, 5))
+    expect(done).toBe(false)
+    await p
+    expect(runner.forceKill).not.toHaveBeenCalled()
+  })
+  it('force-kills the process tree when the runner does not finish in time', async () => {
+    const queue = new JobQueue(join(await mkdtemp(join(tmpdir(), 'o-')), 'jobs.json'))
+    const runner = fakeRunner(true)
+    const t0 = Date.now()
+    await gracefulQuit({ queue, runner, waitMs: 60 })
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(55)
+    expect(runner.forceKill).toHaveBeenCalledTimes(1)
+  })
+  it('a job started by a late pump during quit cannot start: queue stays paused', async () => {
+    const { queue, runner } = await setup()
+    runner.isBusy = false
+    await gracefulQuit({ queue, runner: Object.assign(runner, { cancel: vi.fn(), forceKill: vi.fn() }), waitMs: 10 })
+    queue.add(input); await tick()
+    expect(runner.start).not.toHaveBeenCalled()
   })
 })

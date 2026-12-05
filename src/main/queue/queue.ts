@@ -2,11 +2,24 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { Job, JobInput } from '../../shared/types'
+import type { Job, JobInput, PauseReason, QueueState } from '../../shared/types'
 
 export class JobQueue extends EventEmitter {
-  paused = false
   private jobs: Job[] = []
+  private pauseReason: PauseReason | null = null
+
+  get paused(): boolean { return this.pauseReason !== null }
+  /** `true` keeps an existing reason (or uses `other`); `false` clears the pause. */
+  set paused(v: boolean) { this.setPaused(v ? (this.pauseReason ?? 'other') : null) }
+
+  /** Pause with a reason (or resume with null). Emits 'paused' with the new state on change. */
+  setPaused(reason: PauseReason | null): void {
+    if (reason === this.pauseReason) return
+    this.pauseReason = reason
+    this.emit('paused', this.pauseState())
+  }
+
+  pauseState(): QueueState { return { paused: this.paused, reason: this.pauseReason } }
 
   constructor(private file: string) { super() }
 

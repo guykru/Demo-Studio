@@ -1,9 +1,15 @@
 // Fake `claude` for tests. Env: FAKE_FIXTURE, FAKE_STATUS (json), FAKE_WRITE_OUTPUT=1|result-only|none,
-// FAKE_SLEEP_MS, FAKE_IGNORE_SIGINT=1, FAKE_CHILD_PID_FILE, FAKE_ARGS_FILE, FAKE_STATUS_DELAY_MS
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+// FAKE_SLEEP_MS, FAKE_IGNORE_SIGINT=1, FAKE_CHILD_PID_FILE, FAKE_ARGS_FILE, FAKE_STATUS_DELAY_MS,
+// FAKE_ARGS_LOG (one json line per call), FAKE_RESUME_NOT_FOUND=1 (fail like claude when --resume is given)
+import { appendFileSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 const e = process.env
 if (e.FAKE_ARGS_FILE) writeFileSync(e.FAKE_ARGS_FILE, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), env: e }))
+if (e.FAKE_ARGS_LOG) appendFileSync(e.FAKE_ARGS_LOG, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\n')
+if (e.FAKE_RESUME_NOT_FOUND && process.argv.includes('--resume')) {
+  process.stderr.write(`No conversation found with session ID: ${process.argv[process.argv.indexOf('--resume') + 1]}\n`)
+  process.exit(1)
+}
 if (e.FAKE_IGNORE_SIGINT) process.on('SIGINT', () => {})
 if (e.FAKE_CHILD_PID_FILE) {
   const c = spawn('sleep', ['60'], { stdio: 'ignore' })

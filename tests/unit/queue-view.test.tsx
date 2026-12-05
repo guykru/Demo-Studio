@@ -9,7 +9,7 @@ const job = (o: Partial<Job>): Job => ({
   state: 'waiting', createdAt: '2026-12-05T10:00:00Z', ...o
 })
 
-function mockStudio(jobs: Job[] = [], pathFor: (f: File) => string = (f) => `/x/${f.name}`) {
+function mockStudio(jobs: Job[] = [], pathFor: (f: File) => string = (f) => `/x/${f.name}`, pause: { paused: boolean; reason: string | null } = { paused: false, reason: null }) {
   const api = {
     library: { list: vi.fn().mockResolvedValue([]) },
     jobs: {
@@ -19,6 +19,10 @@ function mockStudio(jobs: Job[] = [], pathFor: (f: File) => string = (f) => `/x/
       retry: vi.fn().mockResolvedValue({ ok: true }),
       onChanged: vi.fn(() => () => {}),
       onProgress: vi.fn(() => () => {})
+    },
+    queue: {
+      state: vi.fn().mockResolvedValue(pause),
+      onState: vi.fn(() => () => {})
     },
     files: { pathFor: vi.fn(pathFor) },
     env: { check: vi.fn().mockResolvedValue({ claude: { path: '/bin/claude', loggedIn: true }, chromium: true, python: true, ffmpeg: true }) },
@@ -73,6 +77,27 @@ describe('Queue view', () => {
     expect(api.jobs.retry).toHaveBeenCalledWith('j1')
   })
 
+  it('shows a paused banner with the reason and re-checks on "Erneut prüfen"', async () => {
+    const api = mockStudio([job({ state: 'waiting' })], undefined, { paused: true, reason: 'login' })
+    await openQueue()
+    const banner = await screen.findByRole('status')
+    expect(banner.textContent).toMatch(/Warteschlange pausiert/)
+    expect(banner.textContent).toMatch(/nicht angemeldet/)
+    api.env.check.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Erneut prüfen' }))
+    await waitFor(() => expect(api.env.check).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(api.queue.state).toHaveBeenCalledTimes(2))
+  })
+  it('shows the usage-limit reason and no banner when not paused', async () => {
+    mockStudio([], undefined, { paused: true, reason: 'limit' })
+    await openQueue()
+    expect((await screen.findByRole('status')).textContent).toMatch(/Nutzungslimit/)
+    cleanup()
+    mockStudio()
+    await openQueue()
+    await screen.findByRole('button', { name: 'Demo bauen' })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
   it('stage bar marks build active', async () => {
     const api = mockStudio([job({ state: 'running', stage: 'build', detail: 'Kapitel 3', startedAt: '2026-12-05T10:00:00Z' })])
     await openQueue()

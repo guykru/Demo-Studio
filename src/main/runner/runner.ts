@@ -30,9 +30,16 @@ export interface RunnerOptions {
 
 const STAGES: Stage[] = ['video', 'facts', 'build', 'test', 'done']
 const trimErr = (s: string) => s.trim().slice(0, 500)
+/** Claude Code's message when `--resume <id>` names a session it does not have (sessions are kept per directory). */
+const SESSION_NOT_FOUND = /No conversation found/i
+const resultText = (events: StreamEvent[]): string =>
+  [...events].reverse().find((e): e is Extract<StreamEvent, { type: 'result' }> => e.type === 'result')?.text ?? ''
 
 export class ClaudeRunner extends EventEmitter {
-  private current: { job: Job; child?: ChildProcess; cancelled: boolean; killTimer?: NodeJS.Timeout; forced?: boolean } | null = null
+  private current: {
+    job: Job; child?: ChildProcess; cancelled: boolean; cancelState?: 'cancelled' | 'interrupted'
+    killTimer?: NodeJS.Timeout; forced?: boolean
+  } | null = null
 
   constructor(private opts: RunnerOptions) { super() }
 
@@ -47,15 +54,27 @@ export class ClaudeRunner extends EventEmitter {
 
   private get platform(): NodeJS.Platform { return this.opts.platform ?? process.platform }
 
-  cancel(): void {
+  /**
+   * Stops the running job: interrupt first, forced tree kill after the grace period.
+   * `interrupted` (app quit) keeps the job retryable; `cancelled` is a user cancel.
+   */
+  cancel(state: 'cancelled' | 'interrupted' = 'cancelled'): void {
     const run = this.current
     if (!run || run.cancelled) return
     run.cancelled = true
+    run.cancelState = state
     const pid = run.child?.pid
-    if (!run.child || pid === undefined) { void this.finish(run, 'cancelled'); return }
+    if (!run.child || pid === undefined) { void this.finish(run, state); return }
     if (this.platform === 'win32') this.taskkill(pid, false)
     else this.signalGroup(pid, 'SIGINT')
-    run.killTimer = setTimeout(() => this.forceKill(run, pid), this.opts.killGraceMs ?? 10_000)
+    run.killTimer = setTimeout(() => this.killTree(run, pid), this.opts.killGraceMs ?? 10_000)
+  }
+
+  /** Forced tree kill of the running child right now (used when quit cannot wait any longer). */
+  forceKill(): void {
+    const run = this.current
+    const pid = run?.child?.pid
+    if (run && pid !== undefined) this.killTree(run, pid)
   }
 
   private signalGroup(pid: number, sig: NodeJS.Signals): void {
@@ -71,7 +90,7 @@ export class ClaudeRunner extends EventEmitter {
   }
 
   /** Forced tree kill; runs at most once per run. */
-  private forceKill(run: NonNullable<ClaudeRunner['current']>, pid: number): void {
+  private killTree(run: NonNullable<ClaudeRunner['current']>, pid: number): void {
     if (run.forced) return
     run.forced = true
     if (run.killTimer) clearTimeout(run.killTimer)
@@ -86,9 +105,42 @@ export class ClaudeRunner extends EventEmitter {
     const job = queue.list().find(j => j.id === id) ?? run.job
     run.job = job
     const wd = await prepareWorkdir(job, this.opts.skillDir, this.opts.jobsRoot, runtime, this.opts.libraryRoot)
-    if (run.cancelled) return void this.finish(run, 'cancelled')
+    if (run.cancelled) return void this.finish(run, run.cancelState ?? 'cancelled')
+    let attempt = await this.attempt(run, wd)
+    // Revise resumes the original session. If Claude Code no longer has it, run fresh in the same
+    // workdir: the prompt plus the previous demo.html/report.md in output/ are enough to revise.
+    if (!run.cancelled && !attempt.closed.err && run.job.sessionId && run.job.input.reviseDemoId
+      && mapResult(attempt.events) !== 'done' && SESSION_NOT_FOUND.test(attempt.stderr + resultText(attempt.events))) {
+      queue.update(id, { sessionId: undefined })
+      run.job = queue.list().find(j => j.id === id) ?? { ...run.job, sessionId: undefined }
+      attempt = await this.attempt(run, wd)
+    }
+    const { events, stderr, closed } = attempt
+    if (run.cancelled) return void this.finish(run, run.cancelState ?? 'cancelled')
+    if (closed.err) return void this.finish(run, 'failed', trimErr(closed.err.message))
+
+    const state = mapResult(events)
+    const result = [...events].reverse().find((e): e is Extract<StreamEvent, { type: 'result' }> => e.type === 'result')
+    const text = trimErr(result?.text || stderr || `claude beendet (Code ${closed.code})`)
+    if (state !== 'done') return void this.finish(run, state, text)
+    try {
+      const fresh = queue.list().find(j => j.id === id) ?? job
+      const meta = await this.opts.library.importFromWorkdir(wd, { ...fresh, endedAt: new Date().toISOString() })
+      await this.finish(run, 'done', undefined, meta.id)
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e)
+      await this.finish(run, 'failed', m === 'tests_failed' ? 'Tests der Demo nicht bestanden' : m === 'no_demo' ? 'Keine Demo erzeugt' : trimErr(m))
+    }
+  }
+
+  /** One claude process: spawn, stream events and status.json progress until it exits. */
+  private async attempt(run: NonNullable<ClaudeRunner['current']>, wd: string): Promise<{
+    events: StreamEvent[]; stderr: string; closed: { code: number | null; err?: Error }
+  }> {
+    const { queue, runtime } = this.opts
+    const id = run.job.id
     const sp = this.opts.spawn ?? nodeSpawn
-    const child = sp(runtime.claude, buildClaudeArgs(job), {
+    const child = sp(runtime.claude, buildClaudeArgs(run.job), {
       cwd: wd, env: buildEnv(wd, runtime, process.env), shell: false,
       detached: this.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -121,24 +173,10 @@ export class ClaudeRunner extends EventEmitter {
       child.once('close', code => res({ code }))
     })
     clearInterval(timer)
-    if (run.cancelled && child.pid !== undefined) this.forceKill(run, child.pid)
+    if (run.cancelled && child.pid !== undefined) this.killTree(run, child.pid)
     if (run.killTimer) clearTimeout(run.killTimer)
     await poll()
-    if (run.cancelled) return void this.finish(run, 'cancelled')
-    if (closed.err) return void this.finish(run, 'failed', trimErr(closed.err.message))
-
-    const state = mapResult(events)
-    const result = [...events].reverse().find((e): e is Extract<StreamEvent, { type: 'result' }> => e.type === 'result')
-    const text = trimErr(result?.text || stderr || `claude beendet (Code ${closed.code})`)
-    if (state !== 'done') return void this.finish(run, state, text)
-    try {
-      const fresh = queue.list().find(j => j.id === id) ?? job
-      const meta = await this.opts.library.importFromWorkdir(wd, { ...fresh, endedAt: new Date().toISOString() })
-      await this.finish(run, 'done', undefined, meta.id)
-    } catch (e) {
-      const m = e instanceof Error ? e.message : String(e)
-      await this.finish(run, 'failed', m === 'tests_failed' ? 'Tests der Demo nicht bestanden' : m === 'no_demo' ? 'Keine Demo erzeugt' : trimErr(m))
-    }
+    return { events, stderr, closed }
   }
 
   private async finish(run: NonNullable<ClaudeRunner['current']>, state: JobState, error?: string, demoId?: string): Promise<void> {

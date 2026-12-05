@@ -27,11 +27,38 @@ export function wireQueue(o: {
   queue.on('changed', schedule)
   queue.on('persistError', (e: Error) => o.onPersistError?.(e))
   runner.on('finished', (id: string, state: JobState) => {
-    if (state === 'needs_login' || state === 'paused_limit') queue.paused = true
+    if (state === 'needs_login') queue.setPaused('login')
+    if (state === 'paused_limit') queue.setPaused('limit')
     if (state === 'done') {
       const job = queue.list().find(j => j.id === id)
       if (job) void metrics.record(job).catch(e => console.error('metrics', e))
     }
   })
   return pump
+}
+
+interface QuitRunner extends EventEmitter {
+  readonly isBusy: boolean
+  cancel(state?: 'cancelled' | 'interrupted'): void
+  forceKill(): void
+}
+
+/**
+ * Stops work for app quit: pauses the queue first (so no next job can start), stops the running job as
+ * `interrupted` (retryable after restart) and waits for it. Past `waitMs` the process tree is force-killed.
+ * `waitMs` must be longer than the runner's kill grace so the runner's own escalation normally wins.
+ */
+export async function gracefulQuit(o: { queue: JobQueue; runner: QuitRunner; waitMs: number }): Promise<void> {
+  const { queue, runner } = o
+  queue.setPaused('quit')
+  if (runner.isBusy) {
+    let timer: NodeJS.Timeout | undefined
+    const finished = new Promise<boolean>(res => { runner.once('finished', () => res(true)) })
+    const timeout = new Promise<boolean>(res => { timer = setTimeout(() => res(false), o.waitMs) })
+    runner.cancel('interrupted')
+    const inTime = await Promise.race([finished, timeout])
+    clearTimeout(timer)
+    if (!inTime) runner.forceKill()
+  }
+  await queue.flush()
 }

@@ -18,6 +18,7 @@ const api: StudioApi = {
     onChanged: cb => subscribe('jobs:changed', cb),
     onProgress: cb => subscribe('jobs:progress', cb),
   },
+  queue: { state: () => invoke('queue:state'), onState: cb => subscribe('queue:state', cb) },
   library: {
     list: () => invoke('library:list'),
     get: id => invoke('library:get', id),

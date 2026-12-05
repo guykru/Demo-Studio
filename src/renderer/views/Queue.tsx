@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Audience, Job } from '../../shared/types'
 import { validateSource } from '../../shared/source'
 import { JobCard } from '../components/JobCard'
+import { PausedBanner } from '../components/PausedBanner'
 import { PillButton } from '../components/PillButton'
 import { Segmented } from '../components/Segmented'
 import { SourceInput } from '../components/SourceInput'
@@ -64,6 +65,7 @@ export function Queue({ jobs, uiLang, focusSignal }: { jobs: Job[]; uiLang: stri
         />
         <PillButton large type="submit" disabled={!canBuild}>{t('queue.build')}</PillButton>
       </form>
+      <PausedBanner />
       {ordered.length === 0 ? (
         <div className="empty"><span>{t('queue.empty')}</span></div>
       ) : (

@@ -9,12 +9,17 @@ import { registerIpc } from './ipc'
 import { isAppNavigation } from './navigation'
 import { LibraryStore } from './library/store'
 import { Metrics } from './metrics'
-import { wireQueue } from './orchestrator'
+import { gracefulQuit, wireQueue } from './orchestrator'
 import { defaultLibraryRoot, jobsFile, jobsRoot } from './paths'
 import { JobQueue } from './queue/queue'
 import { ClaudeRunner } from './runner/runner'
 import { defaultLanguage, SettingsStore } from './settings'
 import type { RuntimePaths } from './runner/runtime-types'
+
+/** SIGINT → SIGKILL escalation in the runner. */
+const KILL_GRACE_MS = 5_000
+/** How long quit waits for the running job; longer than the kill grace, force-kills the tree after it. */
+const QUIT_WAIT_MS = 12_000
 
 // Must be registered before the app is ready.
 registerDemoScheme(protocol)
@@ -76,7 +81,7 @@ const send = (channel: string, payload: unknown): void => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
 }
 
-async function bootstrap(): Promise<{ runner: ClaudeRunner }> {
+async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
   const userData = app.getPath('userData')
   const settings = new SettingsStore(join(userData, 'settings.json'), {
     language: defaultLanguage(app.getLocale()),
@@ -97,9 +102,11 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner }> {
     userData, execPath: process.execPath, claude: claude ?? '',
   })
   const runtime = resolve(await findClaude())
-  if (!runtime.claude) queue.paused = true
+  if (!runtime.claude) queue.setPaused('no_claude')
 
-  const runner = new ClaudeRunner({ queue, library, runtime, skillDir, jobsRoot: jobsRoot(userData), libraryRoot })
+  const runner = new ClaudeRunner({
+    queue, library, runtime, skillDir, jobsRoot: jobsRoot(userData), libraryRoot, killGraceMs: KILL_GRACE_MS,
+  })
   const pump = wireQueue({
     queue, runner, metrics,
     onPersistError: e => {
@@ -108,10 +115,11 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner }> {
     },
   })
   queue.on('changed', () => send('jobs:changed', queue.list()))
+  queue.on('paused', (s: unknown) => send('queue:state', s))
   runner.on('progress', (id: string, stage: string, detail?: string) => send('jobs:progress', { id, stage, detail }))
 
   const resume = (): void => {
-    if (runtime.claude) queue.paused = false
+    if (runtime.claude && queue.pauseState().reason !== 'quit') queue.setPaused(null)
     pump()
   }
 
@@ -141,25 +149,25 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner }> {
     pump,
     cancelRunning: () => runner.cancel(),
   })
-  return { runner }
+  return { runner, queue }
 }
 
 app.whenReady().then(async () => {
-  const { runner } = await bootstrap()
+  const { runner, queue } = await bootstrap()
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 
   let quitting = false
   app.on('before-quit', e => {
-    if (quitting || !runner.isBusy) return
-    e.preventDefault()
+    if (quitting) return
     quitting = true
-    const done = new Promise<void>(res => {
-      runner.once('finished', () => res())
-      setTimeout(res, 10_000)
-    })
-    runner.cancel()
-    void done.then(() => app.quit())
+    // Pause first: no next job may start while quitting, even when nothing runs right now.
+    if (!runner.isBusy) { queue.setPaused('quit'); return }
+    e.preventDefault()
+    // The running job ends as `interrupted` (retryable); past the wait the tree is force-killed.
+    void gracefulQuit({ queue, runner, waitMs: QUIT_WAIT_MS })
+      .catch(err => console.error('quit', err))
+      .finally(() => app.quit())
   })
 }).catch(e => { console.error('startup failed', e); app.exit(1) })
 

@@ -126,6 +126,13 @@ describe('workdir', () => {
     expect(Object.keys(env).filter(k => k.toLowerCase() === 'path')).toEqual(['Path'])
     expect(env.Path).toBe(join('C:\\w', 'bin') + ';C:\\x')
   })
+  it('uses the workdir of workdirOf (revise) and rejects a non-uuid workdirOf', async () => {
+    const { base, skill } = await sk()
+    const jobsRoot = join(base, 'jobs')
+    const wd = await prepareWorkdir(job({ workdirOf: D1 }), skill, jobsRoot, { claude: 'c', electron: '/e' }, undefined, 'linux')
+    expect(wd).toBe(join(jobsRoot, D1))
+    await expect(prepareWorkdir(job({ workdirOf: '../x' }), skill, jobsRoot, { claude: 'c', electron: '/e' }, undefined, 'linux')).rejects.toThrow('bad_id')
+  })
   it('removes stale results on fresh run, keeps only copied files on revision', async () => {
     const { base, skill } = await sk()
     const jobsRoot = join(base, 'jobs'); const wd = join(jobsRoot, 'j1')
