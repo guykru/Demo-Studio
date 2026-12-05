@@ -11,7 +11,12 @@ export function inputBasename(p: string): string {
 
 const oneLine = (t: string) => t.replace(/\r?\n/g, ' ')
 
-export function buildClaudeArgs(job: Job): string[] {
+export interface ClaudeArgOpts {
+  /** Pass `--permission-prompts none` (only Claude Code v2.1.259+ knows it; older print mode denies unanswerable prompts anyway). */
+  permissionPrompts?: boolean
+}
+
+export function buildClaudeArgs(job: Job, opts: ClaudeArgOpts = {}): string[] {
   const i = job.input
   const lines = ['/demo-from-video']
   lines.push(i.source.kind === 'url' ? `Video: ${i.source.url}` : `Videodatei: input/${inputBasename(i.source.path)}`)
@@ -20,7 +25,8 @@ export function buildClaudeArgs(job: Job): string[] {
   if (i.reviseDemoId && i.reviseText) lines.push(`Überarbeite die Demo in output/: ${oneLine(i.reviseText)}`)
   lines.push('Desktop-Modus: Befolge references/DESKTOP.md.')
   const args = ['-p', lines.join('\n'), '--output-format', 'stream-json', '--verbose',
-    '--permission-mode', 'acceptEdits', '--permission-prompts', 'none', '--allowedTools', ALLOWED]
+    '--permission-mode', 'acceptEdits', '--allowedTools', ALLOWED]
+  if (opts.permissionPrompts) args.push('--permission-prompts', 'none')
   if (i.reviseDemoId && job.sessionId) args.push('--resume', job.sessionId)
   return args
 }

@@ -110,3 +110,10 @@ function parseLogin(stdout: string): boolean | 'unknown' {
   if (r.is_error) return AUTH_RE.test(String(r.result ?? '')) ? false : 'unknown'
   return r.is_error === false ? true : 'unknown'
 }
+
+/** True when the installed claude lists `--permission-prompts` in its help (Claude Code v2.1.259+). */
+export async function supportsPermissionPrompts(claude: string, exec: Exec = defaultExec, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  if (!claude) return false
+  const r = await exec(claude, ['--help'], { env, timeoutMs: 15_000 })
+  return r.code === 0 && /--permission-prompts\b/.test(r.stdout ?? '')
+}

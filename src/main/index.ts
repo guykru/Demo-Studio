@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { checkEnvironment, findClaude } from './env/check'
+import { checkEnvironment, findClaude, supportsPermissionPrompts } from './env/check'
 import { ensureChromium, resolveRuntime } from './env/runtime'
 import { handleDemoProtocol, registerDemoScheme } from './demo-protocol'
 import { registerIpc } from './ipc'
@@ -102,6 +102,7 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
     userData, execPath: process.execPath, claude: claude ?? '',
   })
   const runtime = resolve(await findClaude())
+  runtime.permissionPrompts = await supportsPermissionPrompts(runtime.claude)
   if (!runtime.claude) queue.setPaused('no_claude')
 
   const runner = new ClaudeRunner({
@@ -128,7 +129,7 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
     checkEnv: async () => {
       // Re-resolve: claude may have been installed or logged in since startup.
       const found = await findClaude()
-      if (found) Object.assign(runtime, resolve(found))
+      if (found) Object.assign(runtime, resolve(found), { permissionPrompts: await supportsPermissionPrompts(found) })
       const status = await checkEnvironment({ runtime, claudePath: found ?? undefined })
       if (found && status.claude.loggedIn !== false) resume()
       return status

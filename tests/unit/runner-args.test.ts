@@ -30,7 +30,12 @@ describe('buildClaudeArgs', () => {
     expect(a.slice(2, 4)).toEqual(['--output-format', 'stream-json'])
     expect(a[a.indexOf('--allowedTools') + 1]).toBe(ALLOWED)
     expect(a[a.indexOf('--permission-mode') + 1]).toBe('acceptEdits')
+    expect(a).not.toContain('--permission-prompts')
+  })
+  it('passes --permission-prompts none only when the installed claude supports it', () => {
+    const a = buildClaudeArgs(job(), { permissionPrompts: true })
     expect(a[a.indexOf('--permission-prompts') + 1]).toBe('none')
+    expect(buildClaudeArgs(job(), { permissionPrompts: false })).not.toContain('--permission-prompts')
   })
   it('uses Video line for url and no Notiz when absent', () => {
     const p = buildClaudeArgs(job())[1]

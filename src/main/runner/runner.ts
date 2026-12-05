@@ -140,7 +140,7 @@ export class ClaudeRunner extends EventEmitter {
     const { queue, runtime } = this.opts
     const id = run.job.id
     const sp = this.opts.spawn ?? nodeSpawn
-    const child = sp(runtime.claude, buildClaudeArgs(run.job), {
+    const child = sp(runtime.claude, buildClaudeArgs(run.job, { permissionPrompts: runtime.permissionPrompts === true }), {
       cwd: wd, env: buildEnv(wd, runtime, process.env), shell: false,
       detached: this.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     })
