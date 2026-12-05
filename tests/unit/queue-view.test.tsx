@@ -83,3 +83,15 @@ describe('Queue view', () => {
     expect(api.jobs.cancel).toHaveBeenCalledWith('j1')
   })
 })
+
+describe('document-level drop guard', () => {
+  it('prevents default for dragover and drop outside the drop zone', async () => {
+    mockStudio()
+    await openQueue()
+    for (const type of ['dragover', 'drop']) {
+      const ev = new Event(type, { bubbles: true, cancelable: true })
+      document.body.dispatchEvent(ev)
+      expect(ev.defaultPrevented).toBe(true)
+    }
+  })
+})

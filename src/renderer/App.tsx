@@ -27,6 +27,13 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
 }
 
 export function App() {
+  // A file dropped outside the drop zone must never navigate the window to it.
+  useEffect(() => {
+    const stop = (e: Event) => e.preventDefault()
+    document.addEventListener('dragover', stop)
+    document.addEventListener('drop', stop)
+    return () => { document.removeEventListener('dragover', stop); document.removeEventListener('drop', stop) }
+  }, [])
   const [lang, setLang] = useState<Lang>(() => detectLanguage(navigator.language))
   const [view, setView] = useState<View>({ kind: 'library' })
   const [focusSignal, setFocusSignal] = useState(0)

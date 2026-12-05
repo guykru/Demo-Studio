@@ -1,9 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { checkEnvironment, findClaude } from './env/check'
 import { ensureChromium, resolveRuntime } from './env/runtime'
 import { registerIpc } from './ipc'
+import { isAppNavigation } from './navigation'
 import { LibraryStore } from './library/store'
 import { Metrics } from './metrics'
 import { wireQueue } from './orchestrator'
@@ -26,6 +28,17 @@ function lockNavigation(win: BrowserWindow): void {
   })
 }
 
+/** The app window may only ever show its own renderer; every other navigation is blocked. */
+function lockAppNavigation(win: BrowserWindow, appUrl: string, devUrl?: string): void {
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!isAppNavigation(url, { appUrl, devUrl })) e.preventDefault()
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+}
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1100,
@@ -34,7 +47,9 @@ function createWindow(): BrowserWindow {
     title: 'Demo Studio',
     webPreferences: { preload: join(__dirname, '../preload/index.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
-  lockNavigation(win)
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  const indexFile = join(__dirname, '../renderer/index.html')
+  lockAppNavigation(win, devUrl ?? pathToFileURL(indexFile).href, devUrl)
   win.on('closed', () => { if (mainWindow === win) mainWindow = null })
   if (process.env['ELECTRON_RENDERER_URL']) void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
