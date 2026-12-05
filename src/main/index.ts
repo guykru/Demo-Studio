@@ -1,20 +1,140 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { checkEnvironment, findClaude } from './env/check'
+import { ensureChromium, resolveRuntime } from './env/runtime'
+import { registerIpc } from './ipc'
+import { LibraryStore } from './library/store'
+import { Metrics } from './metrics'
+import { wireQueue } from './orchestrator'
+import { defaultLibraryRoot, jobsFile, jobsRoot } from './paths'
+import { JobQueue } from './queue/queue'
+import { ClaudeRunner } from './runner/runner'
+import { defaultLanguage, SettingsStore } from './settings'
+import type { RuntimePaths } from './runner/runtime-types'
 
-function createWindow(): void {
+let mainWindow: BrowserWindow | null = null
+
+/** Keeps a window on file:// content; external http(s) links open in the system browser. */
+function lockNavigation(win: BrowserWindow): void {
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://') && !(process.env['ELECTRON_RENDERER_URL'] && url.startsWith(process.env['ELECTRON_RENDERER_URL']))) e.preventDefault()
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+}
+
+function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1100,
     height: 760,
     backgroundColor: '#F5F5F7',
     title: 'Demo Studio',
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true }
+    webPreferences: { preload: join(__dirname, '../preload/index.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
-  if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  else win.loadFile(join(__dirname, '../renderer/index.html'))
+  lockNavigation(win)
+  win.on('closed', () => { if (mainWindow === win) mainWindow = null })
+  if (process.env['ELECTRON_RENDERER_URL']) void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  mainWindow = win
+  return win
 }
 
-app.whenReady().then(() => {
+function presentDemo(htmlPath: string): void {
+  const win = new BrowserWindow({
+    fullscreen: true,
+    backgroundColor: '#000000',
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false }
+  })
+  lockNavigation(win)
+  win.setMenuBarVisibility(false)
+  void win.loadFile(htmlPath)
+}
+
+const send = (channel: string, payload: unknown): void => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
+}
+
+async function bootstrap(): Promise<{ runner: ClaudeRunner }> {
+  const userData = app.getPath('userData')
+  const settings = new SettingsStore(join(userData, 'settings.json'), {
+    language: defaultLanguage(app.getLocale()),
+    libraryRoot: defaultLibraryRoot(app.getPath('documents')),
+  })
+  const { libraryRoot } = await settings.get()
+
+  const skillDir = app.isPackaged ? join(process.resourcesPath, 'skill') : join(app.getAppPath(), 'resources', 'skill')
+  const skillVersion = (await readFile(join(skillDir, 'skill-version.txt'), 'utf8').catch(() => 'unknown')).trim()
+  const library = new LibraryStore(libraryRoot, { skillVersion })
+  const queue = new JobQueue(jobsFile(userData))
+  await queue.load()
+  const metrics = new Metrics(join(userData, 'metrics.json'))
+
+  const resolve = (claude: string | null): RuntimePaths => resolveRuntime({
+    isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath(),
+    userData, execPath: process.execPath, claude: claude ?? '',
+  })
+  const runtime = resolve(await findClaude())
+  if (!runtime.claude) queue.paused = true
+
+  const runner = new ClaudeRunner({ queue, library, runtime, skillDir, jobsRoot: jobsRoot(userData), libraryRoot })
+  const pump = wireQueue({
+    queue, runner, metrics,
+    onPersistError: e => {
+      console.error('persist_failed', e)
+      send('app:error', { code: 'persist_failed', message: e.message })
+    },
+  })
+  queue.on('changed', () => send('jobs:changed', queue.list()))
+  runner.on('progress', (id: string, stage: string, detail?: string) => send('jobs:progress', { id, stage, detail }))
+
+  const resume = (): void => {
+    if (runtime.claude) queue.paused = false
+    pump()
+  }
+
+  registerIpc(ipcMain, {
+    queue, library, metrics, settings,
+    checkEnv: async () => {
+      // Re-resolve: claude may have been installed or logged in since startup.
+      const found = await findClaude()
+      if (found) Object.assign(runtime, resolve(found))
+      const status = await checkEnvironment({ runtime, claudePath: found ?? undefined })
+      if (found && status.claude.loggedIn !== false) resume()
+      return status
+    },
+    ensureChromium: async () => { await ensureChromium({ userData, runtime }) },
+    libraryRoot: () => libraryRoot,
+    showSaveDialog: async name => {
+      const r = await dialog.showSaveDialog(mainWindow ?? undefined as never, { defaultPath: name, filters: [{ name: 'HTML', extensions: ['html'] }] })
+      return r.canceled ? undefined : r.filePath
+    },
+    openPath: p => shell.openPath(p),
+    present: presentDemo,
+    resume,
+  })
+  return { runner }
+}
+
+app.whenReady().then(async () => {
+  const { runner } = await bootstrap()
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
-})
+
+  let quitting = false
+  app.on('before-quit', e => {
+    if (quitting || !runner.isBusy) return
+    e.preventDefault()
+    quitting = true
+    const done = new Promise<void>(res => {
+      runner.once('finished', () => res())
+      setTimeout(res, 10_000)
+    })
+    runner.cancel()
+    void done.then(() => app.quit())
+  })
+}).catch(e => { console.error('startup failed', e); app.exit(1) })
+
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

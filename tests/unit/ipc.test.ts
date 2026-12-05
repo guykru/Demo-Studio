@@ -1,0 +1,126 @@
+import { describe, it, expect, vi } from 'vitest'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createHandlers, registerIpc, safeFileName, type IpcDeps } from '../../src/main/ipc'
+import { JobQueue } from '../../src/main/queue/queue'
+import type { DemoMeta } from '../../src/shared/types'
+
+const ID = '11111111-2222-3333-4444-555555555555'
+const meta = (o: Partial<DemoMeta> = {}): DemoMeta => ({
+  id: ID, title: 'A/B: Demo?', vendor: 'v', language: 'en', audience: 'intern', chapters: 1, steps: 1,
+  sourceUrl: 'https://example.com/v', createdAt: 'x', updatedAt: 'x', skillVersion: '1',
+  tests: { validator: true, walk: true, inconsistent: 0 }, sessionId: 'sess-1', ...o,
+})
+
+async function setup(m: DemoMeta | null = meta()) {
+  const queue = new JobQueue(join(await mkdtemp(join(tmpdir(), 'q-')), 'jobs.json'))
+  const library = {
+    list: vi.fn(async () => (m ? [m] : [])),
+    get: vi.fn(async (id: string) => { if (!m || id !== m.id) throw new Error('ENOENT'); return { meta: m, reportMd: '', history: [] } }),
+    exportHtml: vi.fn(async () => undefined),
+  }
+  const deps: IpcDeps = {
+    queue, library, metrics: { summary: vi.fn(async () => ({ demos: 0, medianMinutes: 0 })) },
+    settings: { get: vi.fn(), set: vi.fn() } as never,
+    checkEnv: vi.fn(async () => ({ claude: { path: null, loggedIn: 'unknown' as const }, chromium: false, python: false, ffmpeg: false })),
+    ensureChromium: vi.fn(async () => undefined),
+    libraryRoot: () => '/lib',
+    showSaveDialog: vi.fn(async () => '/tmp/out.html'),
+    openPath: vi.fn(async () => ''),
+    present: vi.fn(),
+    resume: vi.fn(),
+  }
+  return { deps, h: createHandlers(deps), queue, library }
+}
+
+describe('ipc validation', () => {
+  it('jobs.add rejects invalid source with reason', async () => {
+    const { h, queue } = await setup()
+    const r = await h['jobs:add']({ source: { kind: 'url', url: 'ftp://x' }, language: 'de', audience: 'kunde' })
+    expect(r).toEqual({ ok: false, reason: 'not_url' })
+    const r2 = await h['jobs:add']({ source: { kind: 'file', path: '/a/b.txt' }, language: 'de', audience: 'kunde' })
+    expect(r2).toEqual({ ok: false, reason: 'not_video_file' })
+    expect(queue.list()).toHaveLength(0)
+  })
+  it('jobs.add rejects malformed input and accepts valid', async () => {
+    const { h, queue } = await setup()
+    expect(await h['jobs:add'](null)).toMatchObject({ ok: false })
+    expect(await h['jobs:add']({ source: { kind: 'url', url: 'https://a.b/c' }, language: 'de', audience: 'x' })).toEqual({ ok: false, reason: 'bad_audience' })
+    expect(await h['jobs:add']({ source: { kind: 'url', url: 'https://a.b/c' }, language: 'de', audience: 'kunde', reviseDemoId: 'nope' })).toEqual({ ok: false, reason: 'bad_id' })
+    const r = await h['jobs:add']({ source: { kind: 'url', url: ' https://a.b/c ' }, language: 'de', audience: 'kunde' }) as { ok: true; job: { input: { source: unknown } } }
+    expect(r.ok).toBe(true)
+    expect(r.job.input.source).toEqual({ kind: 'url', url: 'https://a.b/c' })
+    expect(queue.list()).toHaveLength(1)
+  })
+  it('library.get/openFolder/present/exportHtml/revise reject bad id', async () => {
+    const { h, deps } = await setup()
+    for (const ch of ['library:get', 'library:exportHtml', 'library:present', 'library:openFolder']) {
+      expect(await h[ch]('../etc')).toEqual({ ok: false, reason: 'bad_id' })
+    }
+    expect(await h['library:revise']('../x', 'hi')).toEqual({ ok: false, reason: 'bad_id' })
+    expect(deps.openPath).not.toHaveBeenCalled()
+  })
+  it('unknown demo yields not_found', async () => {
+    const { h } = await setup(null)
+    expect(await h['library:revise'](ID, 'hi')).toEqual({ ok: false, reason: 'not_found' })
+    expect(await h['library:present'](ID)).toEqual({ ok: false, reason: 'not_found' })
+  })
+  it('revise queues job with source, sessionId, reviseDemoId', async () => {
+    const { h, queue } = await setup()
+    expect(await h['library:revise'](ID, '  ')).toEqual({ ok: false, reason: 'empty_text' })
+    const r = await h['library:revise'](ID, 'mehr Kapitel') as { ok: true; job: { id: string } }
+    expect(r.ok).toBe(true)
+    const j = queue.list()[0]
+    expect(j.input).toMatchObject({ source: { kind: 'url', url: 'https://example.com/v' }, language: 'en', audience: 'intern', reviseDemoId: ID, reviseText: 'mehr Kapitel' })
+    expect(j.sessionId).toBe('sess-1')
+  })
+  it('revise of file-sourced demo reuses the original job source', async () => {
+    const { h, queue } = await setup(meta({ sourceUrl: undefined }))
+    const orig = queue.add({ source: { kind: 'file', path: '/v/a.mp4' }, language: 'en', audience: 'intern' })
+    queue.update(orig.id, { state: 'done', demoId: ID })
+    expect((await h['library:revise'](ID, 'x')) as { ok: boolean }).toMatchObject({ ok: true })
+    expect(queue.list()[1].input.source).toEqual({ kind: 'file', path: '/v/a.mp4' })
+  })
+  it('revise without any known source fails', async () => {
+    const { h } = await setup(meta({ sourceUrl: undefined }))
+    expect(await h['library:revise'](ID, 'x')).toEqual({ ok: false, reason: 'no_source' })
+  })
+  it('retry resumes queue; cancel with unknown id is safe', async () => {
+    const { h, deps, queue } = await setup()
+    const j = queue.add({ source: { kind: 'url', url: 'https://a.b' }, language: 'de', audience: 'kunde' })
+    queue.update(j.id, { state: 'paused_limit' })
+    await h['jobs:retry'](j.id)
+    expect(queue.list()[0].state).toBe('waiting')
+    expect(deps.resume).toHaveBeenCalled()
+    expect(await h['jobs:cancel']('zzz')).toEqual({ ok: true })
+  })
+  it('exportHtml uses sanitized title as default name', async () => {
+    const { h, deps, library } = await setup()
+    await h['library:exportHtml'](ID)
+    expect(deps.showSaveDialog).toHaveBeenCalledWith('A_B_ Demo_.html')
+    expect(library.exportHtml).toHaveBeenCalledWith(ID, '/tmp/out.html')
+    ;(deps.showSaveDialog as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined)
+    expect(await h['library:exportHtml'](ID)).toEqual({ ok: true })
+  })
+  it('present passes demo.html path; openFolder the folder', async () => {
+    const { h, deps } = await setup()
+    await h['library:present'](ID)
+    expect(deps.present).toHaveBeenCalledWith(join('/lib', ID, 'demo.html'))
+    await h['library:openFolder'](ID)
+    expect(deps.openPath).toHaveBeenCalledWith(join('/lib', ID))
+  })
+  it('safeFileName', () => {
+    expect(safeFileName('  ')).toBe('demo')
+    expect(safeFileName('a\\b*c')).toBe('a_b_c')
+  })
+  it('registerIpc registers all handlers on ipcMain-like object', async () => {
+    const { deps } = await setup()
+    const handle = vi.fn()
+    registerIpc({ handle }, deps)
+    const names = handle.mock.calls.map(c => c[0])
+    expect(names).toContain('jobs:add')
+    expect(names).toContain('settings:get')
+    expect(names).toContain('metrics:summary')
+  })
+})

@@ -1,14 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { DemoMeta, Job } from '../../shared/types'
+import type { DemoMeta, HistoryEntry, Job } from '../../shared/types'
+export type { HistoryEntry }
 
-export interface HistoryEntry {
-  at: string
-  kind: 'created' | 'revised'
-  text?: string
-  durationMs: number
-}
 
 interface ResultJson {
   title: string

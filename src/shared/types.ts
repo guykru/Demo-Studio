@@ -44,3 +44,47 @@ export interface DemoMeta {
   tests: { validator: boolean; walk: boolean; inconsistent: number }
   sessionId?: string
 }
+
+export interface EnvStatus {
+  claude: { path: string | null; version?: string; loggedIn: boolean | 'unknown'; cmdOnly?: boolean }
+  chromium: boolean
+  python: boolean
+  ffmpeg: boolean
+}
+
+export interface Settings { language: 'de' | 'en'; libraryRoot: string }
+
+export interface HistoryEntry { at: string; kind: 'created' | 'revised'; text?: string; durationMs: number }
+
+export type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: string }
+
+export type Unsubscribe = () => void
+
+export interface StudioApi {
+  env: {
+    check(): Promise<EnvStatus>
+    ensureChromium(): Promise<Result>
+  }
+  jobs: {
+    list(): Promise<Job[]>
+    add(input: JobInput): Promise<Result<{ job: Job }>>
+    cancel(id: string): Promise<Result>
+    retry(id: string): Promise<Result>
+    onChanged(cb: (jobs: Job[]) => void): Unsubscribe
+    onProgress(cb: (p: { id: string; stage: Stage; detail?: string }) => void): Unsubscribe
+  }
+  library: {
+    list(): Promise<DemoMeta[]>
+    get(id: string): Promise<Result<{ meta: DemoMeta; reportMd: string; history: HistoryEntry[] }>>
+    exportHtml(id: string): Promise<Result<{ path?: string }>>
+    present(id: string): Promise<Result>
+    revise(id: string, text: string): Promise<Result<{ job: Job }>>
+    openFolder(id: string): Promise<Result>
+  }
+  settings: {
+    get(): Promise<Settings>
+    set(s: Partial<Settings>): Promise<Settings>
+  }
+  metrics: { summary(): Promise<{ demos: number; medianMinutes: number }> }
+  app: { onError(cb: (e: { code: string; message: string }) => void): Unsubscribe }
+}

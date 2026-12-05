@@ -2,6 +2,8 @@ import { access, stat, constants } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { RuntimePaths } from '../runner/runtime-types'
+import type { EnvStatus } from '../../shared/types'
+export type { EnvStatus }
 import { defaultExec, type Exec } from './exec'
 import { hasChromium } from './runtime'
 
@@ -56,12 +58,6 @@ export async function findClaudeDiagnostics(opts: FindOpts = {}): Promise<{ path
   return search(opts)
 }
 
-export interface EnvStatus {
-  claude: { path: string | null; version?: string; loggedIn: boolean | 'unknown'; cmdOnly?: boolean }
-  chromium: boolean
-  python: boolean
-  ffmpeg: boolean
-}
 
 const AUTH_RE = /not logged in|please run \/login|invalid api key|authentication/i
 const PROBE_TIMEOUT_MS = 60_000

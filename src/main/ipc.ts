@@ -1,0 +1,145 @@
+import { join } from 'node:path'
+import type { DemoMeta, EnvStatus, Job, JobInput, Result, Settings } from '../shared/types'
+import { UUID_RE } from './library/store'
+import { validateSource } from './queue/source'
+import type { JobQueue } from './queue/queue'
+
+export interface IpcDeps {
+  queue: JobQueue
+  library: {
+    list(): Promise<DemoMeta[]>
+    get(id: string): Promise<{ meta: DemoMeta; reportMd: string; history: unknown[] }>
+    exportHtml(id: string, target: string): Promise<void>
+  }
+  metrics: { summary(): Promise<{ demos: number; medianMinutes: number }> }
+  settings: { get(): Promise<Settings>; set(s: Partial<Settings>): Promise<Settings> }
+  checkEnv(): Promise<EnvStatus>
+  ensureChromium(): Promise<unknown>
+  libraryRoot(): string
+  /** Resolves to the chosen path, or undefined when the user cancelled. */
+  showSaveDialog(defaultName: string): Promise<string | undefined>
+  openPath(path: string): Promise<string>
+  present(htmlPath: string): void
+  /** Unpause the queue (when possible) and start the next waiting job. */
+  resume(): void
+}
+
+export type Handler = (arg?: unknown, arg2?: unknown) => Promise<unknown>
+export interface IpcMainLike { handle(channel: string, fn: (event: unknown, ...args: unknown[]) => unknown): void }
+
+const AUDIENCES = ['kunde', 'intern', 'schulung']
+const fail = (reason: string): { ok: false; reason: string } => ({ ok: false, reason })
+
+export function safeFileName(title: string): string {
+  // eslint-disable-next-line no-control-regex
+  const s = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '')
+  return s.slice(0, 120) || 'demo'
+}
+
+function validateInput(raw: unknown): { ok: true; input: JobInput } | { ok: false; reason: string } {
+  if (!raw || typeof raw !== 'object') return fail('bad_input')
+  const r = raw as Record<string, unknown>
+  const src = r['source'] as { kind?: unknown; url?: unknown; path?: unknown } | undefined
+  if (!src || typeof src !== 'object') return fail('not_url')
+  const text = src.kind === 'url' ? src.url : src.kind === 'file' ? src.path : undefined
+  if (typeof text !== 'string') return fail('not_url')
+  const v = validateSource(text)
+  if (!v.ok) return fail(v.reason)
+  if (v.source.kind !== src.kind) return fail('not_url')
+  if (typeof r['language'] !== 'string' || !r['language']) return fail('bad_language')
+  if (typeof r['audience'] !== 'string' || !AUDIENCES.includes(r['audience'])) return fail('bad_audience')
+  const input: JobInput = { source: v.source, language: r['language'], audience: r['audience'] as JobInput['audience'] }
+  if (typeof r['note'] === 'string' && r['note']) input.note = r['note'].slice(0, 2000)
+  if (r['reviseDemoId'] !== undefined) {
+    if (typeof r['reviseDemoId'] !== 'string' || !UUID_RE.test(r['reviseDemoId'])) return fail('bad_id')
+    input.reviseDemoId = r['reviseDemoId']
+    if (typeof r['reviseText'] === 'string') input.reviseText = r['reviseText'].slice(0, 5000)
+  }
+  return { ok: true, input }
+}
+
+export function createHandlers(d: IpcDeps): Record<string, Handler> {
+  const idOf = (x: unknown): string | null => (typeof x === 'string' && UUID_RE.test(x) ? x : null)
+  const withDemo = async (x: unknown): Promise<{ ok: true; id: string; meta: DemoMeta } | { ok: false; reason: string }> => {
+    const id = idOf(x)
+    if (!id) return fail('bad_id')
+    try { return { ok: true, id, meta: (await d.library.get(id)).meta } } catch { return fail('not_found') }
+  }
+
+  return {
+    'env:check': async () => d.checkEnv(),
+    'env:ensureChromium': async () => {
+      try { await d.ensureChromium(); return { ok: true } } catch (e) { return fail(e instanceof Error ? e.message : 'chromium_install_failed') }
+    },
+    'jobs:list': async () => d.queue.list(),
+    'jobs:add': async (raw) => {
+      const v = validateInput(raw)
+      if (!v.ok) return v
+      return { ok: true, job: d.queue.add(v.input) }
+    },
+    'jobs:cancel': async (id) => { if (typeof id === 'string') d.queue.cancel(id); return { ok: true } },
+    'jobs:retry': async (id) => {
+      if (typeof id === 'string') d.queue.retry(id)
+      d.resume()
+      return { ok: true }
+    },
+    'library:list': async () => d.library.list(),
+    'library:get': async (x) => {
+      const r = await withDemo(x)
+      if (!r.ok) return r
+      return { ok: true, ...(await d.library.get(r.id)) }
+    },
+    'library:exportHtml': async (x) => {
+      const r = await withDemo(x)
+      if (!r.ok) return r
+      const target = await d.showSaveDialog(`${safeFileName(r.meta.title)}.html`)
+      if (!target) return { ok: true }
+      await d.library.exportHtml(r.id, target)
+      return { ok: true, path: target }
+    },
+    'library:present': async (x) => {
+      const r = await withDemo(x)
+      if (!r.ok) return r
+      d.present(join(d.libraryRoot(), r.id, 'demo.html'))
+      return { ok: true }
+    },
+    'library:openFolder': async (x) => {
+      const r = await withDemo(x)
+      if (!r.ok) return r
+      const err = await d.openPath(join(d.libraryRoot(), r.id))
+      return err ? fail('open_failed') : { ok: true }
+    },
+    'library:revise': async (x, text) => {
+      const r = await withDemo(x)
+      if (!r.ok) return r
+      if (typeof text !== 'string' || !text.trim()) return fail('empty_text')
+      const { meta } = r
+      let source: JobInput['source'] | undefined
+      if (meta.sourceUrl) {
+        const v = validateSource(meta.sourceUrl)
+        if (v.ok) source = v.source
+      }
+      // File-sourced demos carry no sourceUrl: reuse the source of the job that produced the demo.
+      source ??= d.queue.list().reverse().find(j => j.demoId === r.id)?.input.source
+      if (!source) return fail('no_source')
+      const job = d.queue.add({
+        source, language: meta.language, audience: meta.audience, reviseDemoId: r.id, reviseText: text.trim().slice(0, 5000),
+      })
+      if (meta.sessionId) d.queue.update(job.id, { sessionId: meta.sessionId })
+      d.resume()
+      const fresh: Job = d.queue.list().find(j => j.id === job.id) ?? job
+      return { ok: true, job: fresh }
+    },
+    'settings:get': async () => d.settings.get(),
+    'settings:set': async (s) => d.settings.set((s && typeof s === 'object' ? s : {}) as Partial<Settings>),
+    'metrics:summary': async () => d.metrics.summary(),
+  }
+}
+
+export function registerIpc(ipc: Pick<IpcMainLike, 'handle'>, d: IpcDeps): void {
+  for (const [channel, fn] of Object.entries(createHandlers(d))) {
+    ipc.handle(channel, (_e, a, b) => fn(a, b))
+  }
+}
+
+export type { Result }
