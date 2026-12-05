@@ -5,15 +5,15 @@
 // The layout must match src/main/env/runtime.ts: python/bin/python3 (mac, linux) or python/python.exe (win).
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile, rename } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile, rename, cp } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // Pinned release. Bump both together; the tag has a SHA256SUMS file next to the assets.
-export const PBS_TAG = process.env.PBS_TAG || '20241016'
-export const PBS_PYTHON = process.env.PBS_PYTHON || '3.12.7'
+export const PBS_TAG = process.env.PBS_TAG || '20261026'
+export const PBS_PYTHON = process.env.PBS_PYTHON || '3.12.16'
 
 const TRIPLES = {
   'darwin-arm64': 'aarch64-apple-darwin',
@@ -31,6 +31,23 @@ export function assetName(platform = process.platform, arch = process.arch) {
   const triple = TRIPLES[`${platform}-${arch}`]
   if (!triple) throw new Error(`No python-build-standalone build for ${platform}/${arch}`)
   return `cpython-${PBS_PYTHON}+${PBS_TAG}-${triple}-install_only.tar.gz`
+}
+
+// Windows: PATH may resolve `tar` to Git's GNU tar, which mis-parses C:\ paths; use the system bsdtar.
+export function tarCommand(platform = process.platform, env = process.env) {
+  if (platform !== 'win32') return 'tar'
+  return `${env.SystemRoot || env.windir || 'C:\\Windows'}\\System32\\tar.exe`
+}
+
+// rename, falling back to copy+remove when source and destination are on different devices (EXDEV).
+export async function moveDir(src, dst, fs = { rename, cp, rm }) {
+  try {
+    await fs.rename(src, dst)
+  } catch (e) {
+    if (e?.code !== 'EXDEV') throw e
+    await fs.cp(src, dst, { recursive: true })
+    await fs.rm(src, { recursive: true, force: true })
+  }
 }
 
 export function check() {
@@ -65,10 +82,10 @@ export async function fetchPython() {
   const tgz = join(work, 'python.tar.gz')
   await writeFile(tgz, buf)
   // the archive contains a single top-level "python/" directory
-  execFileSync('tar', ['-xzf', tgz, '-C', work], { stdio: 'inherit' })
+  execFileSync(tarCommand(), ['-xzf', tgz, '-C', work], { stdio: 'inherit' })
   await rm(dest, { recursive: true, force: true })
   await mkdir(dirname(dest), { recursive: true })
-  await rename(join(work, 'python'), dest)
+  await moveDir(join(work, 'python'), dest)
   await rm(work, { recursive: true, force: true })
   if (!existsSync(interpreter(dest))) throw new Error(`extracted archive has no ${interpreter(dest)}`)
   console.log(`Python ${PBS_PYTHON} -> ${dest}`)
