@@ -49,6 +49,11 @@ export class JobQueue extends EventEmitter {
   update(id: string, patch: Partial<Job>): void {
     const j = this.find(id)
     if (!j) return
+    // A late runner result must not overwrite a user cancellation (retry() is the only way back).
+    if (j.state === 'cancelled' && patch.state && patch.state !== 'cancelled') {
+      const { state: _ignored, ...rest } = patch
+      patch = rest
+    }
     Object.assign(j, patch)
     this.changed()
   }

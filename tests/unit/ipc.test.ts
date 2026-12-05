@@ -29,7 +29,8 @@ async function setup(m: DemoMeta | null = meta()) {
     showSaveDialog: vi.fn(async () => '/tmp/out.html'),
     openPath: vi.fn(async () => ''),
     present: vi.fn(),
-    resume: vi.fn(),
+    pump: vi.fn(),
+    cancelRunning: vi.fn(),
   }
   return { deps, h: createHandlers(deps), queue, library }
 }
@@ -86,13 +87,33 @@ describe('ipc validation', () => {
     const { h } = await setup(meta({ sourceUrl: undefined }))
     expect(await h['library:revise'](ID, 'x')).toEqual({ ok: false, reason: 'no_source' })
   })
+  it('retry and revise only pump the queue, never unpause it', async () => {
+    const { h, deps, queue } = await setup()
+    queue.paused = true
+    const j = queue.add({ source: { kind: 'url', url: 'https://a.b' }, language: 'de', audience: 'kunde' })
+    await h['jobs:retry'](j.id)
+    await h['library:revise'](ID, 'x')
+    expect(queue.paused).toBe(true)
+    expect(deps.pump).toHaveBeenCalledTimes(2)
+  })
+  it('cancel of the running job stops the runner; of a waiting job does not', async () => {
+    const { h, deps, queue } = await setup()
+    const a = queue.add({ source: { kind: 'url', url: 'https://a.b' }, language: 'de', audience: 'kunde' })
+    const b = queue.add({ source: { kind: 'url', url: 'https://a.b' }, language: 'de', audience: 'kunde' })
+    queue.update(a.id, { state: 'running' })
+    await h['jobs:cancel'](b.id)
+    expect(deps.cancelRunning).not.toHaveBeenCalled()
+    await h['jobs:cancel'](a.id)
+    expect(deps.cancelRunning).toHaveBeenCalledTimes(1)
+    expect(queue.list().find(x => x.id === a.id)?.state).toBe('cancelled')
+  })
   it('retry resumes queue; cancel with unknown id is safe', async () => {
     const { h, deps, queue } = await setup()
     const j = queue.add({ source: { kind: 'url', url: 'https://a.b' }, language: 'de', audience: 'kunde' })
     queue.update(j.id, { state: 'paused_limit' })
     await h['jobs:retry'](j.id)
     expect(queue.list()[0].state).toBe('waiting')
-    expect(deps.resume).toHaveBeenCalled()
+    expect(deps.pump).toHaveBeenCalled()
     expect(await h['jobs:cancel']('zzz')).toEqual({ ok: true })
   })
   it('exportHtml uses sanitized title as default name', async () => {

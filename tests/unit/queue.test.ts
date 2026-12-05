@@ -9,6 +9,15 @@ const input: JobInput = { source: { kind: 'url', url: 'https://x.test' }, langua
 const file = async () => join(await mkdtemp(join(tmpdir(), 'q-')), 'jobs.json')
 
 describe('JobQueue', () => {
+  it('a cancelled job is not overwritten by a late done/failed update', async () => {
+    const q = new JobQueue(await file())
+    const j = q.add(input)
+    q.cancel(j.id)
+    q.update(j.id, { state: 'done', endedAt: 'x' })
+    expect(q.list()[0].state).toBe('cancelled')
+    q.retry(j.id)
+    expect(q.list()[0].state).toBe('waiting')
+  })
   it('queue persists and reloads', async () => {
     const f = await file()
     const q = new JobQueue(f)

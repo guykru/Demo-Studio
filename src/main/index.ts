@@ -113,7 +113,8 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner }> {
     },
     openPath: p => shell.openPath(p),
     present: presentDemo,
-    resume,
+    pump,
+    cancelRunning: () => runner.cancel(),
   })
   return { runner }
 }

@@ -20,8 +20,10 @@ export interface IpcDeps {
   showSaveDialog(defaultName: string): Promise<string | undefined>
   openPath(path: string): Promise<string>
   present(htmlPath: string): void
-  /** Unpause the queue (when possible) and start the next waiting job. */
-  resume(): void
+  /** Start the next waiting job if the queue is not paused. Must NOT clear a needs_login/paused_limit pause. */
+  pump(): void
+  /** Cancel the job currently executing in the runner (kills the claude process). */
+  cancelRunning(): void
 }
 
 export type Handler = (arg?: unknown, arg2?: unknown) => Promise<unknown>
@@ -77,10 +79,17 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
       if (!v.ok) return v
       return { ok: true, job: d.queue.add(v.input) }
     },
-    'jobs:cancel': async (id) => { if (typeof id === 'string') d.queue.cancel(id); return { ok: true } },
+    'jobs:cancel': async (id) => {
+      if (typeof id === 'string') {
+        const wasRunning = d.queue.list().some(j => j.id === id && j.state === 'running')
+        d.queue.cancel(id)
+        if (wasRunning) d.cancelRunning()
+      }
+      return { ok: true }
+    },
     'jobs:retry': async (id) => {
       if (typeof id === 'string') d.queue.retry(id)
-      d.resume()
+      d.pump()
       return { ok: true }
     },
     'library:list': async () => d.library.list(),
@@ -126,7 +135,7 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
         source, language: meta.language, audience: meta.audience, reviseDemoId: r.id, reviseText: text.trim().slice(0, 5000),
       })
       if (meta.sessionId) d.queue.update(job.id, { sessionId: meta.sessionId })
-      d.resume()
+      d.pump()
       const fresh: Job = d.queue.list().find(j => j.id === job.id) ?? job
       return { ok: true, job: fresh }
     },
