@@ -1,8 +1,15 @@
 import { basename } from 'node:path'
 import type { Job } from '../../shared/types'
 
+/**
+ * Tools the build may use without a prompt. `Agent` runs subagents (parallel fact-check, see the skill's
+ * DESKTOP.md); Claude Code before v2.1.63 called it `Task`, which newer versions still accept as an alias.
+ */
+/** Model alias for builds: Sonnet is about twice as fast as Opus for this workload (owner's choice, 05.12.2026). */
+export const BUILD_MODEL = 'sonnet'
+
 export const ALLOWED =
-  'Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,Bash(node *),Bash(python *),Bash(python3 *),Bash(ffmpeg *),Bash(ls *),Bash(mkdir *),Bash(cp *)'
+  'Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,Agent,Task,Bash(node *),Bash(python *),Bash(python3 *),Bash(ffmpeg *),Bash(ls *),Bash(mkdir *),Bash(cp *)'
 
 /** Base name of a video path, independent of the host platform's separator. */
 export function inputBasename(p: string): string {
@@ -25,7 +32,7 @@ export function buildClaudeArgs(job: Job, opts: ClaudeArgOpts = {}): string[] {
   if (i.reviseDemoId && i.reviseText) lines.push(`Überarbeite die Demo in output/: ${oneLine(i.reviseText)}`)
   lines.push('Desktop-Modus: Befolge references/DESKTOP.md.')
   const args = ['-p', lines.join('\n'), '--output-format', 'stream-json', '--verbose',
-    '--permission-mode', 'acceptEdits', '--allowedTools', ALLOWED]
+    '--model', BUILD_MODEL, '--permission-mode', 'acceptEdits', '--allowedTools', ALLOWED]
   if (opts.permissionPrompts) args.push('--permission-prompts', 'none')
   if (i.reviseDemoId && job.sessionId) args.push('--resume', job.sessionId)
   return args

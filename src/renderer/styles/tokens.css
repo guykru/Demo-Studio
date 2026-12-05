@@ -80,6 +80,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .stagebar li { font-size: 12px; color: var(--text-2); padding-top: 8px; border-top: 4px solid var(--track); }
 .stagebar li.done { border-top-color: var(--accent); }
 .stagebar li.active { border-top-color: var(--accent); color: var(--text); font-weight: 600; }
+.stagebar-time { display: block; margin-top: 2px; font-size: 11px; font-weight: 400; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .detail { padding: 32px 40px 48px; display: flex; flex-direction: column; gap: 28px; align-items: stretch; }
 .detail .linkbtn { align-self: flex-start; }
 .detail-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; }

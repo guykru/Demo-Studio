@@ -50,7 +50,7 @@ export class JobQueue extends EventEmitter {
     const j = this.find(id)
     if (!j) return
     j.state = 'waiting'
-    delete j.error; delete j.stage; delete j.detail; delete j.startedAt; delete j.endedAt
+    delete j.error; delete j.stage; delete j.detail; delete j.startedAt; delete j.endedAt; delete j.stageTimes
     this.changed()
   }
 

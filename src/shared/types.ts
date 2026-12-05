@@ -6,6 +6,12 @@ export type JobState =
 
 export type Stage = 'video' | 'facts' | 'build' | 'test' | 'done'
 
+/**
+ * When each stage started and ended (ISO times), from the skill's status.json as main saw it.
+ * `prevMs`: time from earlier visits when a stage is re-entered (e.g. build again after a failed test).
+ */
+export type StageTimes = Partial<Record<Stage, { start: string; end?: string; prevMs?: number }>>
+
 export interface JobInput {
   source: { kind: 'url'; url: string } | { kind: 'file'; path: string }
   language: string
@@ -27,6 +33,8 @@ export interface Job {
   error?: string
   sessionId?: string
   demoId?: string
+  /** Per-stage start/end times; kept after the job ends. */
+  stageTimes?: StageTimes
   /** Revise only: id of the job whose working directory the revise runs in (Claude Code keeps sessions per directory). */
   workdirOf?: string
 }
@@ -64,7 +72,11 @@ export interface ClaudeStatus { state: ClaudeLoginState }
 
 export interface Settings { language: 'de' | 'en'; libraryRoot: string }
 
-export interface HistoryEntry { at: string; kind: 'created' | 'revised'; text?: string; durationMs: number }
+export interface HistoryEntry {
+  at: string; kind: 'created' | 'revised'; text?: string; durationMs: number
+  /** Time spent per stage (ms), when the job recorded stage times. */
+  stageMs?: Partial<Record<Stage, number>>
+}
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: string }
 

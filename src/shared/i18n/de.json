@@ -34,6 +34,7 @@
   "queue.cancel": "Abbrechen",
   "queue.retry": "Erneut versuchen",
   "queue.stages": "Fortschritt",
+  "queue.stageTime": "Dauer dieser Phase",
   "queue.paused.title": "Warteschlange pausiert",
   "queue.paused.login": "Claude Code ist nicht angemeldet. Öffne das Terminal, gib `claude` ein und melde dich mit `/login` an.",
   "queue.paused.limit": "Das Nutzungslimit von Claude Code ist erreicht. Prüfe erneut, sobald es zurückgesetzt ist.",

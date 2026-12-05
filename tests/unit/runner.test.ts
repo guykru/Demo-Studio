@@ -68,6 +68,34 @@ describe('ClaudeRunner', () => {
     const pathKey = Object.keys(rec.env).find(k => k.toLowerCase() === 'path')! // "Path" on Windows
     expect(rec.env[pathKey].startsWith(join(jobsRoot, job.id, 'bin'))).toBe(true)
   })
+  it('records start and end per stage on the job and in the demo history, closed at the end', async () => {
+    clear(); withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_WRITE_OUTPUT: '1', FAKE_STATUS_DELAY_MS: '300',
+      FAKE_STATUS_SEQ: JSON.stringify([{ stage: 'video', detail: 'a' }, { stage: 'video', detail: 'b' }, { stage: 'facts' }, { stage: 'build' }, { stage: 'test' }, { stage: 'done' }]) })
+    const job = add(); const f = finished(runner); runner.start(job)
+    expect((await f).state).toBe('done')
+    const j = get(job)
+    const st = j.stageTimes!
+    for (const s of ['video', 'facts', 'build', 'test', 'done'] as const) {
+      expect(st[s]?.start, s).toBeTruthy(); expect(st[s]?.end, s).toBeTruthy()
+      expect(Date.parse(st[s]!.end!)).toBeGreaterThanOrEqual(Date.parse(st[s]!.start))
+    }
+    // video held two statuses (detail change only): one span of about 600 ms, not two
+    expect(Date.parse(st.video!.end!) - Date.parse(st.video!.start)).toBeGreaterThanOrEqual(400)
+    expect(Date.parse(st.facts!.start)).toBe(Date.parse(st.video!.end!))
+    expect(st.done!.end).toBe(j.endedAt)
+    const lib = new LibraryStore(libRoot, { skillVersion: 'test' })
+    const h = (await lib.get(j.demoId!)).history[0]
+    expect(Object.keys(h.stageMs!).sort()).toEqual(['build', 'done', 'facts', 'test', 'video'])
+    expect(h.stageMs!.video).toBeGreaterThanOrEqual(400)
+  })
+  it('retry clears stage times', async () => {
+    clear(); withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_STATUS: JSON.stringify({ stage: 'build' }), FAKE_STATUS_DELAY_MS: '300' })
+    const job = add(); const f = finished(runner); runner.start(job)
+    await f
+    expect(get(job).stageTimes?.build?.end).toBeTruthy()
+    queue.retry(job.id)
+    expect(get(job).stageTimes).toBeUndefined()
+  })
   it('result without output/result.json → failed with reason "Keine Demo erzeugt"', async () => {
     clear(); withEnv({ FAKE_FIXTURE: fixture('ok') })
     const job = add(); const f = finished(runner); runner.start(job)

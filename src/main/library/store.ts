@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DemoMeta, HistoryEntry, Job } from '../../shared/types'
+import { stageDurations } from '../../shared/stage-times'
 export type { HistoryEntry }
 
 
@@ -85,9 +86,11 @@ export class LibraryStore {
       } catch { /* old demo gone: create new */ }
     }
     const durationMs = job.startedAt && job.endedAt ? Date.parse(job.endedAt) - Date.parse(job.startedAt) : 0
+    const stageMs = job.stageTimes ? stageDurations(job.stageTimes, Date.parse(job.endedAt ?? now)) : {}
+    const timing = Object.keys(stageMs).length ? { stageMs } : {}
     history.push(revising
-      ? { at: now, kind: 'revised', text: job.input.reviseText, durationMs }
-      : { at: now, kind: 'created', durationMs })
+      ? { at: now, kind: 'revised', text: job.input.reviseText, durationMs, ...timing }
+      : { at: now, kind: 'created', durationMs, ...timing })
 
     const meta: DemoMeta = {
       id, title: result.title, vendor: result.vendor,
