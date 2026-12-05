@@ -9,6 +9,10 @@ if (e.FAKE_CHILD_PID_FILE) {
   const c = spawn('sleep', ['60'], { stdio: 'ignore' })
   writeFileSync(e.FAKE_CHILD_PID_FILE, String(c.pid))
 }
+if (e.FAKE_GRANDCHILD_PID_FILE) {
+  const c = spawn(process.execPath, ['-e', "process.on('SIGINT',()=>{});setInterval(()=>{},1000)"], { stdio: 'ignore' })
+  writeFileSync(e.FAKE_GRANDCHILD_PID_FILE, String(c.pid))
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const lines = e.FAKE_FIXTURE ? readFileSync(e.FAKE_FIXTURE, 'utf8').split('\n').filter(Boolean) : []
 if (lines[0]) process.stdout.write(lines[0] + '\n')

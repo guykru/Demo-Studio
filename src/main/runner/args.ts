@@ -9,13 +9,15 @@ export function inputBasename(p: string): string {
   return basename(p.replace(/\\/g, '/'))
 }
 
+const oneLine = (t: string) => t.replace(/\r?\n/g, ' ')
+
 export function buildClaudeArgs(job: Job): string[] {
   const i = job.input
   const lines = ['/demo-from-video']
   lines.push(i.source.kind === 'url' ? `Video: ${i.source.url}` : `Videodatei: input/${inputBasename(i.source.path)}`)
   lines.push(`Sprache: ${i.language}`, `Zielgruppe: ${i.audience}`)
-  if (i.note) lines.push(`Notiz: ${i.note}`)
-  if (i.reviseDemoId && i.reviseText) lines.push(`Überarbeite die Demo in output/: ${i.reviseText}`)
+  if (i.note) lines.push(`Notiz: ${oneLine(i.note)}`)
+  if (i.reviseDemoId && i.reviseText) lines.push(`Überarbeite die Demo in output/: ${oneLine(i.reviseText)}`)
   lines.push('Desktop-Modus: Befolge references/DESKTOP.md.')
   const args = ['-p', lines.join('\n'), '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'acceptEdits', '--permission-prompts', 'none', '--allowedTools', ALLOWED]

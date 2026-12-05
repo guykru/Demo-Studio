@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, writeFile, readFile, chmod } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,8 +38,11 @@ const clear = () => { for (const k of Object.keys(process.env)) if (k.startsWith
 const get = (j: Job) => queue.list().find(x => x.id === j.id)!
 const alive = (pid: number) => {
   try { process.kill(pid, 0) } catch { return false }
-  try { return !readFileSync(`/proc/${pid}/stat`, 'utf8').includes(') Z') } catch { return true } // zombies count as dead
+  try { return !execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).trim().startsWith('Z') } catch { return false } // zombies count as dead
 }
+const envSnap = { ...process.env }
+afterEach(() => { for (const k of Object.keys(process.env)) if (k.startsWith('FAKE_') && !(k in envSnap)) delete process.env[k]
+  for (const [k, v] of Object.entries(envSnap)) if (k.startsWith('FAKE_')) process.env[k] = v })
 
 describe('ClaudeRunner', () => {
   it('runner emits progress from status.json and imports result', async () => {
@@ -104,5 +107,56 @@ describe('ClaudeRunner', () => {
     expect(await f).toMatchObject({ state: 'cancelled' })
     await new Promise(r => setTimeout(r, 200))
     expect(alive(Number(await readFile(pidFile, 'utf8')))).toBe(false)
+  })
+  it('kills a SIGINT-ignoring grandchild after the parent exits on cancel', async () => {
+    clear(); const gf = join(base, 'grand.pid')
+    withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_SLEEP_MS: '60000', FAKE_GRANDCHILD_PID_FILE: gf })
+    const job = add(); const f = finished(runner); runner.start(job)
+    let g = 0
+    for (let i = 0; i < 100 && !g; i++) { await new Promise(r => setTimeout(r, 50)); try { g = Number(await readFile(gf, 'utf8')) } catch { /* wait */ } }
+    expect(g && alive(g)).toBe(true)
+    await new Promise(r => setTimeout(r, 300))
+    runner.cancel()
+    expect(await f).toMatchObject({ state: 'cancelled' })
+    await new Promise(r => setTimeout(r, 200))
+    expect(alive(g)).toBe(false)
+  })
+  it('win32 cancel issues taskkill /T then /F and no SIGINT', async () => {
+    clear(); const pidFile = join(base, 'child.pid')
+    withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_SLEEP_MS: '60000', FAKE_IGNORE_SIGINT: '1', FAKE_CHILD_PID_FILE: pidFile })
+    const calls: [string, string[]][] = []
+    let pid = 0
+    const r2 = mk({ platform: 'win32', exec: (cmd: string, args: string[]) => {
+      calls.push([cmd, args]); if (args.includes('/F')) process.kill(pid, 'SIGKILL')
+    } })
+    const job = add(); const f = finished(r2); r2.start(job)
+    for (let i = 0; i < 100; i++) { await new Promise(r => setTimeout(r, 50)); try { await readFile(pidFile); break } catch { /* wait */ } }
+    pid = (r2 as unknown as { current: { child: { pid: number } } }).current.child.pid
+    r2.cancel()
+    expect(calls).toEqual([['taskkill', ['/pid', String(pid), '/T']]])
+    expect(await f).toMatchObject({ state: 'cancelled' })
+    expect(calls).toEqual([['taskkill', ['/pid', String(pid), '/T']], ['taskkill', ['/pid', String(pid), '/T', '/F']]])
+    process.kill(Number(await readFile(pidFile, 'utf8')), 'SIGKILL')
+  })
+  it('win32 cancel still runs the forced kill once when the child exits early', async () => {
+    clear()
+    withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_SLEEP_MS: '60000' })
+    const calls: string[][] = []
+    let pid = 0
+    const r2 = mk({ platform: 'win32', killGraceMs: 5000, exec: (_c: string, args: string[]) => {
+      calls.push(args); if (!args.includes('/F')) process.kill(pid, 'SIGKILL')
+    } })
+    const job = add(); const f = finished(r2); r2.start(job)
+    for (let i = 0; i < 100 && !pid; i++) { await new Promise(r => setTimeout(r, 50)); pid = (r2 as unknown as { current: { child?: { pid: number } } }).current?.child?.pid ?? 0 }
+    r2.cancel()
+    expect(await f).toMatchObject({ state: 'cancelled' })
+    expect(calls).toEqual([['/pid', String(pid), '/T'], ['/pid', String(pid), '/T', '/F']])
+  })
+  it('caps status detail at 200 chars', async () => {
+    clear(); withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_STATUS: JSON.stringify({ stage: 'build', detail: 'x'.repeat(500) }), FAKE_STATUS_DELAY_MS: '300' })
+    const job = add(); const p: unknown[][] = []; runner.on('progress', (...a) => p.push(a))
+    const f = finished(runner); runner.start(job); await f
+    expect((p[0][2] as string).length).toBe(200)
+    expect(get(job).detail?.length).toBe(200)
   })
 })

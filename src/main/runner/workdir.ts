@@ -1,5 +1,6 @@
-import { chmod, copyFile, cp, mkdir, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
+import { UUID_RE } from '../library/store'
 import type { Job } from '../../shared/types'
 import { inputBasename } from './args'
 import type { RuntimePaths } from './runtime-types'
@@ -8,18 +9,22 @@ export async function prepareWorkdir(
   job: Job, skillDir: string, jobsRoot: string, runtime: RuntimePaths,
   libraryRoot?: string, platform: NodeJS.Platform = process.platform,
 ): Promise<string> {
+  const rev = job.input.reviseDemoId
+  if (rev && !UUID_RE.test(rev)) throw new Error('bad_id')
   const wd = join(jobsRoot, job.id)
   await mkdir(wd, { recursive: true })
   await cp(skillDir, join(wd, '.claude', 'skills', 'demo-from-video'), { recursive: true })
   await writeFile(join(wd, '.claude', 'settings.json'), JSON.stringify({ permissions: { denyInsteadOfPrompting: true } }, null, 2))
   await mkdir(join(wd, 'working'), { recursive: true })
   await mkdir(join(wd, 'output'), { recursive: true })
+  await rm(join(wd, 'status.json'), { force: true })
+  await rm(join(wd, 'output', 'result.json'), { force: true })
+  for (const f of await readdir(join(wd, 'output'))) if (f.toLowerCase().endsWith('.html')) await rm(join(wd, 'output', f), { force: true })
   const src = job.input.source
   if (src.kind === 'file') {
     await mkdir(join(wd, 'input'), { recursive: true })
     await copyFile(src.path, join(wd, 'input', inputBasename(src.path)))
   }
-  const rev = job.input.reviseDemoId
   if (rev && libraryRoot) {
     await copyFile(join(libraryRoot, rev, 'demo.html'), join(wd, 'output', 'demo.html'))
     await copyFile(join(libraryRoot, rev, 'report.md'), join(wd, 'output', 'report.md'))
@@ -33,15 +38,16 @@ async function writeShims(bin: string, rt: RuntimePaths, platform: NodeJS.Platfo
   const shims: [string[], string, string][] = [[['node'], rt.electron, 'ELECTRON_RUN_AS_NODE=1']]
   if (rt.python) shims.push([['python', 'python3'], rt.python, ''])
   if (rt.ffmpeg) shims.push([['ffmpeg'], rt.ffmpeg, ''])
+  for (const [, target] of shims) if (/["$`%]/.test(target)) throw new Error('unsafe_path')
   for (const [names, target, envSet] of shims) {
     for (const name of names) {
       if (platform === 'win32') {
         await writeFile(join(bin, `${name}.cmd`), `${envSet ? '@set ' + envSet + '& ' : '@'}"${target}" %*\r\n`)
-      } else {
-        const p = join(bin, name)
-        await writeFile(p, `#!/bin/sh\n${envSet ? envSet + ' ' : ''}exec "${target}" "$@"`)
-        await chmod(p, 0o755)
       }
+      const p = join(bin, name)
+      const t = platform === 'win32' ? target.replace(/\\/g, '/') : target
+      await writeFile(p, `#!/bin/sh\n${envSet ? envSet + ' ' : ''}exec "${t}" "$@"`)
+      await chmod(p, 0o755)
     }
   }
 }
@@ -50,7 +56,8 @@ export function buildEnv(
   workdir: string, rt: RuntimePaths, baseEnv: NodeJS.ProcessEnv, sep: string = delimiter,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...baseEnv }
-  env.PATH = join(workdir, 'bin') + sep + (baseEnv.PATH ?? '')
+  const pk = Object.keys(baseEnv).find(k => k.toLowerCase() === 'path') ?? 'PATH'
+  env[pk] = join(workdir, 'bin') + sep + (baseEnv[pk] ?? '')
   env.DEMO_STUDIO = '1'
   env.DS_WORKDIR = workdir
   env.DS_NODE = rt.electron

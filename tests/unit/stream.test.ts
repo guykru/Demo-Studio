@@ -39,4 +39,9 @@ describe('mapResult', () => {
     expect(mapResult(fx('error'))).toBe('failed')
     expect(mapResult([])).toBe('failed')
   })
+  it('does not apply login/limit regexes to successful results', () => {
+    expect(mapResult([{ type: 'result', ok: true, text: 'Demo zu SAML-Authentication und Rate Limit fertig' }])).toBe('done')
+    expect(mapResult([{ type: 'retry', error: 'authentication_failed' }, { type: 'result', ok: true, text: 'x' }])).toBe('needs_login')
+    expect(mapResult([{ type: 'result', ok: false, text: 'usage limit reached' }])).toBe('paused_limit')
+  })
 })

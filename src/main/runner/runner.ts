@@ -24,13 +24,15 @@ export interface RunnerOptions {
   spawn?: typeof nodeSpawn
   pollMs?: number
   killGraceMs?: number
+  platform?: NodeJS.Platform
+  exec?: (cmd: string, args: string[]) => void
 }
 
 const STAGES: Stage[] = ['video', 'facts', 'build', 'test', 'done']
 const trimErr = (s: string) => s.trim().slice(0, 500)
 
 export class ClaudeRunner extends EventEmitter {
-  private current: { job: Job; child?: ChildProcess; cancelled: boolean; killTimer?: NodeJS.Timeout } | null = null
+  private current: { job: Job; child?: ChildProcess; cancelled: boolean; killTimer?: NodeJS.Timeout; forced?: boolean } | null = null
 
   constructor(private opts: RunnerOptions) { super() }
 
@@ -43,28 +45,38 @@ export class ClaudeRunner extends EventEmitter {
     void this.run(run).catch(e => this.finish(run, 'failed', trimErr(e instanceof Error ? e.message : String(e))))
   }
 
+  private get platform(): NodeJS.Platform { return this.opts.platform ?? process.platform }
+
   cancel(): void {
     const run = this.current
     if (!run || run.cancelled) return
     run.cancelled = true
     const pid = run.child?.pid
     if (!run.child || pid === undefined) { void this.finish(run, 'cancelled'); return }
-    this.signalGroup(pid, 'SIGINT')
-    run.killTimer = setTimeout(() => this.treeKill(pid), this.opts.killGraceMs ?? 10_000)
+    if (this.platform === 'win32') this.taskkill(pid, false)
+    else this.signalGroup(pid, 'SIGINT')
+    run.killTimer = setTimeout(() => this.forceKill(run, pid), this.opts.killGraceMs ?? 10_000)
   }
 
   private signalGroup(pid: number, sig: NodeJS.Signals): void {
-    try {
-      if (process.platform === 'win32') process.kill(pid, sig)
-      else process.kill(-pid, sig)
-    } catch { /* already gone */ }
+    try { process.kill(-pid, sig) } catch { /* already gone (ESRCH) */ }
   }
 
-  private treeKill(pid: number): void {
-    if (process.platform === 'win32') {
-      const sp = this.opts.spawn ?? nodeSpawn
-      try { sp('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }) } catch { /* ignore */ }
-    } else this.signalGroup(pid, 'SIGKILL')
+  private taskkill(pid: number, force: boolean): void {
+    const args = ['/pid', String(pid), '/T', ...(force ? ['/F'] : [])]
+    try {
+      if (this.opts.exec) this.opts.exec('taskkill', args)
+      else (this.opts.spawn ?? nodeSpawn)('taskkill', args, { windowsHide: true, stdio: 'ignore' })
+    } catch { /* ignore */ }
+  }
+
+  /** Forced tree kill; runs at most once per run. */
+  private forceKill(run: NonNullable<ClaudeRunner['current']>, pid: number): void {
+    if (run.forced) return
+    run.forced = true
+    if (run.killTimer) clearTimeout(run.killTimer)
+    if (this.platform === 'win32') this.taskkill(pid, true)
+    else this.signalGroup(pid, 'SIGKILL')
   }
 
   private async run(run: NonNullable<ClaudeRunner['current']>): Promise<void> {
@@ -78,7 +90,7 @@ export class ClaudeRunner extends EventEmitter {
     const sp = this.opts.spawn ?? nodeSpawn
     const child = sp(runtime.claude, buildClaudeArgs(job), {
       cwd: wd, env: buildEnv(wd, runtime, process.env), shell: false,
-      detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      detached: this.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     })
     run.child = child
     const events: StreamEvent[] = []
@@ -98,8 +110,9 @@ export class ClaudeRunner extends EventEmitter {
         const key = `${s.stage}|${s.detail}`
         if (key === lastStatus || !STAGES.includes(s.stage as Stage)) return
         lastStatus = key
-        queue.update(id, { stage: s.stage as Stage, detail: s.detail })
-        this.emit('progress', id, s.stage, s.detail)
+        const detail = typeof s.detail === 'string' ? s.detail.slice(0, 200) : undefined
+        queue.update(id, { stage: s.stage as Stage, detail })
+        this.emit('progress', id, s.stage, detail)
       } catch { /* not written yet or partial */ }
     }
     const timer = setInterval(() => void poll(), this.opts.pollMs ?? 2000)
@@ -108,6 +121,7 @@ export class ClaudeRunner extends EventEmitter {
       child.once('close', code => res({ code }))
     })
     clearInterval(timer)
+    if (run.cancelled && child.pid !== undefined) this.forceKill(run, child.pid)
     if (run.killTimer) clearTimeout(run.killTimer)
     await poll()
     if (run.cancelled) return void this.finish(run, 'cancelled')

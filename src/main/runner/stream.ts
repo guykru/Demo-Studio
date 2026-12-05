@@ -27,8 +27,8 @@ export function mapResult(events: StreamEvent[]): 'done' | 'failed' | 'needs_log
   const results = events.filter((e): e is Extract<StreamEvent, { type: 'result' }> => e.type === 'result')
   const okResult = results.some(r => r.ok)
   if (retries.some(r => r.error === 'authentication_failed' || r.error === 'oauth_org_not_allowed')) return 'needs_login'
-  if (results.some(r => /not logged in|please run \/login|invalid api key|authentication/i.test(r.text))) return 'needs_login'
+  if (results.some(r => !r.ok && /not logged in|please run \/login|invalid api key|authentication/i.test(r.text))) return 'needs_login'
   if (!okResult && retries.some(r => r.error === 'rate_limit')) return 'paused_limit'
-  if (results.some(r => /usage limit|limit reached|rate limit/i.test(r.text))) return 'paused_limit'
+  if (results.some(r => !r.ok && /usage limit|limit reached|rate limit/i.test(r.text))) return 'paused_limit'
   return okResult ? 'done' : 'failed'
 }
