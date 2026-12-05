@@ -78,6 +78,10 @@ describe('checkEnvironment', () => {
     const p = await fakeClaude({ version: '1.0', probe: '{"is_error":true,"result":"Invalid API key · Please run /login"}' })
     expect((await run(p)).claude.loggedIn).toBe(false)
   })
+  it('loggedIn false when the probe prints a non-JSON OAuth error', async () => {
+    const p = await fakeClaude({ version: '1.0', probe: 'Failed to authenticate: OAuth session expired and could not be refreshed' })
+    expect((await run(p)).claude.loggedIn).toBe(false)
+  })
   it('loggedIn true on ok json', async () => {
     const p = await fakeClaude({ version: '1.0', probe: okJson })
     expect((await run(p)).claude.loggedIn).toBe(true)

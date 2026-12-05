@@ -119,7 +119,7 @@ export class ClaudeRunner extends EventEmitter {
     if (run.cancelled) return void this.finish(run, run.cancelState ?? 'cancelled')
     if (closed.err) return void this.finish(run, 'failed', trimErr(closed.err.message))
 
-    const state = mapResult(events)
+    const state = mapResult(events, stderr)
     const result = [...events].reverse().find((e): e is Extract<StreamEvent, { type: 'result' }> => e.type === 'result')
     const text = trimErr(result?.text || stderr || `claude beendet (Code ${closed.code})`)
     if (state !== 'done') return void this.finish(run, state, text)
