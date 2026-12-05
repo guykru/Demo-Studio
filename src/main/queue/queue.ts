@@ -1,0 +1,78 @@
+import { EventEmitter } from 'node:events'
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import type { Job, JobInput } from '../../shared/types'
+
+export class JobQueue extends EventEmitter {
+  paused = false
+  private jobs: Job[] = []
+
+  constructor(private file: string) { super() }
+
+  async load(): Promise<void> {
+    try {
+      this.jobs = JSON.parse(await readFile(this.file, 'utf8')) as Job[]
+    } catch {
+      this.jobs = []
+    }
+    for (const j of this.jobs) if (j.state === 'running') j.state = 'interrupted'
+  }
+
+  add(input: JobInput): Job {
+    const job: Job = { id: randomUUID(), input, state: 'waiting', createdAt: new Date().toISOString() }
+    this.jobs.push(job)
+    this.changed()
+    return job
+  }
+
+  cancel(id: string): void {
+    const j = this.find(id)
+    if (!j) return
+    j.state = 'cancelled'
+    this.changed()
+  }
+
+  retry(id: string): void {
+    const j = this.find(id)
+    if (!j) return
+    j.state = 'waiting'
+    delete j.error; delete j.stage; delete j.detail; delete j.startedAt; delete j.endedAt
+    this.changed()
+  }
+
+  next(): Job | undefined {
+    if (this.paused || this.jobs.some(j => j.state === 'running')) return undefined
+    return this.jobs.find(j => j.state === 'waiting')
+  }
+
+  update(id: string, patch: Partial<Job>): void {
+    const j = this.find(id)
+    if (!j) return
+    Object.assign(j, patch)
+    this.changed()
+  }
+
+  list(): Job[] { return this.jobs.map(j => ({ ...j })) }
+
+  private find(id: string): Job | undefined { return this.jobs.find(j => j.id === id) }
+
+  private changed(): void {
+    this.emit('changed')
+    void this.persist()
+  }
+
+  private writing: Promise<void> = Promise.resolve()
+  private persist(): Promise<void> {
+    this.writing = this.writing.then(async () => {
+      await mkdir(dirname(this.file), { recursive: true })
+      const tmp = `${this.file}.tmp`
+      await writeFile(tmp, JSON.stringify(this.jobs, null, 2))
+      await rename(tmp, this.file)
+    }).catch(() => {})
+    return this.writing
+  }
+
+  /** Resolves when all pending writes are done. */
+  flush(): Promise<void> { return this.writing }
+}
