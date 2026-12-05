@@ -3,11 +3,11 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-test('app starts and shows Bibliothek heading, window.studio exposed', async () => {
+test('app starts and shows library hero, window.studio exposed', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'ds-e2e-'))
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`, '--no-sandbox'] })
   const win = await app.firstWindow()
-  await expect(win.getByRole('heading', { name: 'Bibliothek' })).toBeVisible()
+  await expect(win.getByRole('heading', { name: /Deine Demos\.|Your demos\./ })).toBeVisible()
   const keys = await win.evaluate(() => Object.keys(window.studio).sort())
   expect(keys).toEqual(['app', 'env', 'jobs', 'library', 'metrics', 'settings'])
   expect(await win.evaluate(() => window.studio.jobs.list())).toEqual([])
