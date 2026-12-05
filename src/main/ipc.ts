@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { DemoMeta, EnvStatus, Job, JobInput, Result, Settings } from '../shared/types'
 import { UUID_RE } from './library/store'
 import { validateSource } from './queue/source'
@@ -24,6 +24,8 @@ export interface IpcDeps {
   pump(): void
   /** Cancel the job currently executing in the runner (kills the claude process). */
   cancelRunning(): void
+  /** Folder picker (openDirectory + createDirectory). Resolves to an absolute path, or undefined when cancelled. */
+  pickDirectory(): Promise<string | undefined>
   /** Open a URL in the system browser. Only called with validated http(s) URLs. */
   openExternal(url: string): Promise<unknown>
 }
@@ -150,7 +152,17 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
       return { ok: true }
     },
     'settings:get': async () => d.settings.get(),
-    'settings:set': async (s) => d.settings.set((s && typeof s === 'object' ? s : {}) as Partial<Settings>),
+    'settings:set': async (s) => {
+      const patch = (s && typeof s === 'object' ? s : {}) as Partial<Settings>
+      if (patch.libraryRoot !== undefined && (typeof patch.libraryRoot !== 'string' || !isAbsolute(patch.libraryRoot))) throw new Error('bad_path')
+      return d.settings.set(patch)
+    },
+    'settings:pickLibraryRoot': async () => {
+      const path = await d.pickDirectory()
+      if (!path || !isAbsolute(path)) return fail('cancelled')
+      await d.settings.set({ libraryRoot: path })
+      return { ok: true, path }
+    },
     'metrics:summary': async () => d.metrics.summary(),
   }
 }

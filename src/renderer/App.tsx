@@ -1,13 +1,14 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import type { DemoMeta, Job, Stage } from '../shared/types'
+import type { EnvStatus, Job, Stage } from '../shared/types'
 import { BuildToast } from './components/BuildToast'
 import { TopBar } from './components/TopBar'
 import { detectLanguage, LangContext, translate, type Lang } from './i18n'
 import { Detail } from './views/Detail'
 import { Library } from './views/Library'
+import { envBlocks, Onboarding } from './views/Onboarding'
 import { Queue } from './views/Queue'
 
-export type View = { kind: 'library' } | { kind: 'queue' } | { kind: 'detail'; id: string }
+export type View = { kind: 'onboarding' } | { kind: 'library' } | { kind: 'queue' } | { kind: 'detail'; id: string }
 
 const useLang = (): Lang => useContext(LangContext)
 
@@ -26,6 +27,19 @@ export function App() {
   const [focusSignal, setFocusSignal] = useState(0)
   const [jobs, setJobs] = useState<Job[]>([])
   const [progress, setProgress] = useState<{ id: string; stage: Stage; detail?: string } | null>(null)
+
+  const [envAtStart, setEnvAtStart] = useState<EnvStatus | undefined>()
+
+  // Startup check runs in the background (the login probe can take a while); the library shows meanwhile.
+  useEffect(() => {
+    let alive = true
+    void window.studio.env.check().then((e) => {
+      if (!alive || !envBlocks(e)) return
+      setEnvAtStart(e)
+      setView((v) => (v.kind === 'library' ? { kind: 'onboarding' } : v))
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [])
 
   useEffect(() => {
     void window.studio.settings.get().then((s) => setLang(s.language))
@@ -56,8 +70,10 @@ export function App() {
           onTab={(t) => go({ kind: t })}
           onNewDemo={newDemo}
           onLang={changeLang}
+          onSetup={() => { setEnvAtStart(undefined); go({ kind: 'onboarding' }) }}
         />
-        {view.kind === 'library' ? <Library onOpen={(id) => go({ kind: 'detail', id })} onNewDemo={newDemo} />
+        {view.kind === 'onboarding' ? <Onboarding initial={envAtStart} onFinish={() => { setEnvAtStart(undefined); go({ kind: 'library' }) }} />
+          : view.kind === 'library' ? <Library onOpen={(id) => go({ kind: 'detail', id })} onNewDemo={newDemo} />
           : view.kind === 'queue' ? <Queue jobs={jobs} uiLang={lang} focusSignal={focusSignal} />
           : <Detail id={view.id} onBack={() => go({ kind: 'library' })} onRevised={() => go({ kind: 'queue' })} />}
         {running && stage && <BuildToast stage={stage} detail={progress?.id === running.id ? progress.detail : running.detail} />}

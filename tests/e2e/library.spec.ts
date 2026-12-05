@@ -2,6 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { seedHealthyEnv } from './helpers'
 
 test('card click opens detail', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'ds-e2e-'))
@@ -17,7 +18,8 @@ test('card click opens detail', async () => {
   await writeFile(join(root, id, 'demo.html'), '<!doctype html><title>x</title><h1 id="hi">Hallo Demo</h1>')
   await writeFile(join(root, id, 'report.md'), '## Vor dem Kundentermin prüfen\n\nPreise in CHF.')
   await writeFile(join(userData, 'settings.json'), JSON.stringify({ language: 'de', libraryRoot: root }))
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`, '--no-sandbox'] })
+  const env = await seedHealthyEnv(userData)
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`, '--no-sandbox'], env })
   const win = await app.firstWindow()
   await win.getByRole('button', { name: /GitHub für Einsteiger/ }).click()
   await expect(win.getByRole('heading', { name: 'GitHub für Einsteiger' })).toBeVisible()

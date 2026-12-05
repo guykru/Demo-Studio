@@ -103,3 +103,27 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .revise-row input { flex: 1; min-width: 0; font: inherit; font-size: 15px; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--radius-pill); color: var(--text); }
 .revise-row .pill { min-height: 44px; font-size: 15px; }
 .detail-error { margin: 0; font-size: 14px; color: #D70015; }
+
+/* Onboarding */
+.onb { max-width: 720px; margin: 0 auto; width: 100%; }
+.onb-list { display: flex; flex-direction: column; gap: 14px; margin-top: 28px; }
+.onb-step { display: flex; gap: 18px; padding: 22px 24px; background: var(--card); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.onb-num { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--track); color: var(--text-2); display: flex; align-items: center; justify-content: center; font-weight: 600; }
+.onb-step.ok .onb-num { background: var(--accent); color: #fff; }
+.onb-body { flex: 1; min-width: 0; }
+.onb-body h2 { margin: 4px 0 6px; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; display: flex; gap: 10px; align-items: center; }
+.onb-ok { font-size: 12px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: 0.02em; }
+.onb-body p { margin: 0 0 10px; font-size: 16px; color: var(--text-3); line-height: 1.45; }
+.onb-muted { color: var(--text-2); }
+.onb-hint { color: var(--text-2); }
+.onb-error { color: #B3261E; }
+.onb-path { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; word-break: break-all; }
+.onb-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.onb-footer { display: flex; justify-content: center; padding: 28px 0 40px; }
+.onb-footer .pill:disabled { background: var(--track); color: var(--text-2); cursor: default; }
+.onb-progress { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin-bottom: 12px; }
+.onb-progress span { display: block; height: 100%; width: 35%; background: var(--accent); border-radius: 3px; animation: onb-slide 1.2s ease-in-out infinite; }
+@keyframes onb-slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .onb-progress span { animation: none; width: 100%; } }
+.iconbtn { border: 0; background: transparent; color: var(--text-2); font-size: 14px; padding: 8px 12px; min-height: 36px; border-radius: var(--radius-pill); }
+.iconbtn:hover { background: var(--track); color: var(--text); }

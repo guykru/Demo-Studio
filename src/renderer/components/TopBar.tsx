@@ -12,6 +12,7 @@ export function TopBar(props: {
   onTab: (t: Tab) => void
   onNewDemo: () => void
   onLang: (l: Lang) => void
+  onSetup: () => void
 }) {
   const t = useT()
   return (
@@ -40,6 +41,7 @@ export function TopBar(props: {
           onChange={props.onLang}
           options={[{ value: 'de', label: 'DE' }, { value: 'en', label: 'EN' }]}
         />
+        <button type="button" className="iconbtn" onClick={props.onSetup}><span aria-hidden="true">⚙ </span>{t('nav.setup')}</button>
         <PillButton onClick={props.onNewDemo}>{t('nav.newDemo')}</PillButton>
       </div>
     </header>

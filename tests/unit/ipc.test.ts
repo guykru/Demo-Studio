@@ -22,7 +22,7 @@ async function setup(m: DemoMeta | null = meta()) {
   }
   const deps: IpcDeps = {
     queue, library, metrics: { summary: vi.fn(async () => ({ demos: 0, medianMinutes: 0 })) },
-    settings: { get: vi.fn(), set: vi.fn() } as never,
+    settings: { get: vi.fn(), set: vi.fn(async (x: unknown) => x) } as never,
     checkEnv: vi.fn(async () => ({ claude: { path: null, loggedIn: 'unknown' as const }, chromium: false, python: false, ffmpeg: false })),
     ensureChromium: vi.fn(async () => undefined),
     libraryRoot: () => '/lib',
@@ -32,9 +32,32 @@ async function setup(m: DemoMeta | null = meta()) {
     pump: vi.fn(),
     cancelRunning: vi.fn(),
     openExternal: vi.fn(async () => undefined),
+    pickDirectory: vi.fn(async () => '/picked/lib'),
   }
   return { deps, h: createHandlers(deps), queue, library }
 }
+
+describe('settings', () => {
+  it('pickLibraryRoot saves the chosen absolute path', async () => {
+    const { deps, h } = await setup()
+    expect(await h['settings:pickLibraryRoot']!()).toEqual({ ok: true, path: '/picked/lib' })
+    expect(deps.settings.set).toHaveBeenCalledWith({ libraryRoot: '/picked/lib' })
+  })
+  it('pickLibraryRoot reports cancel without saving', async () => {
+    const { deps, h } = await setup()
+    vi.mocked(deps.pickDirectory).mockResolvedValueOnce(undefined)
+    expect(await h['settings:pickLibraryRoot']!()).toEqual({ ok: false, reason: 'cancelled' })
+    expect(deps.settings.set).not.toHaveBeenCalled()
+  })
+  it('settings:set rejects a non-absolute libraryRoot', async () => {
+    const { deps, h } = await setup()
+    await expect(h['settings:set']!({ libraryRoot: 'relative/dir' })).rejects.toThrow('bad_path')
+    await expect(h['settings:set']!({ libraryRoot: 5 })).rejects.toThrow('bad_path')
+    expect(deps.settings.set).not.toHaveBeenCalled()
+    await h['settings:set']!({ libraryRoot: '/abs/dir' })
+    expect(deps.settings.set).toHaveBeenCalledWith({ libraryRoot: '/abs/dir' })
+  })
+})
 
 describe('app:openExternal', () => {
   it('opens only http(s) urls', async () => {

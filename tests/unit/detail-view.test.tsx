@@ -32,6 +32,7 @@ function mockStudio(over: { get?: unknown; revise?: unknown } = {}) {
       revise: vi.fn().mockResolvedValue(over.revise ?? { ok: true, job: {} })
     },
     jobs: { list: vi.fn().mockResolvedValue([]), onChanged: vi.fn(() => () => {}), onProgress: vi.fn(() => () => {}) },
+    env: { check: vi.fn().mockResolvedValue({ claude: { path: '/bin/claude', loggedIn: true }, chromium: true, python: true, ffmpeg: true }) },
     settings: {
       get: vi.fn().mockResolvedValue({ language: 'de', libraryRoot: '/x' }),
       set: vi.fn().mockImplementation(async (p) => ({ language: 'de', libraryRoot: '/x', ...p }))

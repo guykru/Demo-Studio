@@ -26,7 +26,7 @@ const api: StudioApi = {
     revise: (id, text) => invoke('library:revise', id, text),
     openFolder: id => invoke('library:openFolder', id),
   },
-  settings: { get: () => invoke('settings:get'), set: s => invoke('settings:set', s) },
+  settings: { get: () => invoke('settings:get'), set: s => invoke('settings:set', s), pickLibraryRoot: () => invoke('settings:pickLibraryRoot') },
   files: { pathFor: file => webUtils.getPathForFile(file) },
   metrics: { summary: () => invoke('metrics:summary') },
   app: { onError: cb => subscribe('app:error', cb), openExternal: url => invoke('app:openExternal', url) },

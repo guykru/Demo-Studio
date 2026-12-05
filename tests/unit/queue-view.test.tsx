@@ -21,6 +21,7 @@ function mockStudio(jobs: Job[] = [], pathFor: (f: File) => string = (f) => `/x/
       onProgress: vi.fn(() => () => {})
     },
     files: { pathFor: vi.fn(pathFor) },
+    env: { check: vi.fn().mockResolvedValue({ claude: { path: '/bin/claude', loggedIn: true }, chromium: true, python: true, ffmpeg: true }) },
     settings: {
       get: vi.fn().mockResolvedValue({ language: 'de', libraryRoot: '/x' }),
       set: vi.fn().mockImplementation(async (p) => ({ language: 'de', libraryRoot: '/x', ...p }))

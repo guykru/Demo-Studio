@@ -131,6 +131,10 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner }> {
       const r = await dialog.showSaveDialog(mainWindow ?? undefined as never, { defaultPath: name, filters: [{ name: 'HTML', extensions: ['html'] }] })
       return r.canceled ? undefined : r.filePath
     },
+    pickDirectory: async () => {
+      const r = await dialog.showOpenDialog(mainWindow ?? undefined as never, { properties: ['openDirectory', 'createDirectory'] })
+      return r.canceled ? undefined : r.filePaths[0]
+    },
     openPath: p => shell.openPath(p),
     openExternal: url => shell.openExternal(url),
     present: presentDemo,

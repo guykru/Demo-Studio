@@ -84,6 +84,8 @@ export interface StudioApi {
   settings: {
     get(): Promise<Settings>
     set(s: Partial<Settings>): Promise<Settings>
+    /** Opens a folder picker and saves the choice as libraryRoot (applies after restart). `cancelled` when dismissed. */
+    pickLibraryRoot(): Promise<Result<{ path: string }>>
   }
   files: { pathFor(file: File): string }
   metrics: { summary(): Promise<{ demos: number; medianMinutes: number }> }

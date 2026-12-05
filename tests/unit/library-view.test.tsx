@@ -14,6 +14,7 @@ function mockStudio(demos: DemoMeta[], language: 'de' | 'en' = 'de'): void {
   const api = {
     library: { list: vi.fn().mockResolvedValue(demos) },
     jobs: { list: vi.fn().mockResolvedValue([]), onChanged: vi.fn(() => () => {}), onProgress: vi.fn(() => () => {}) },
+    env: { check: vi.fn().mockResolvedValue({ claude: { path: '/bin/claude', loggedIn: true }, chromium: true, python: true, ffmpeg: true }) },
     settings: {
       get: vi.fn().mockResolvedValue({ language, libraryRoot: '/x' }),
       set: vi.fn().mockImplementation(async (p) => ({ language, libraryRoot: '/x', ...p }))
