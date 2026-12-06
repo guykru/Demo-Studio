@@ -117,4 +117,6 @@ Auf GitHub unter **Actions → Release → Run workflow** (Branch `main`) die ne
 2. legt den Tag `v0.1.2` und das GitHub-Release an,
 3. startet den Paketbau, der die drei Installationsdateien an das Release hängt (etwa 15 Minuten).
 
+Bis alle drei Dateien angehängt sind, ist das Release als Vorabversion (Pre-release) markiert und wird Nutzern noch nicht als Update angeboten. Danach wird es automatisch zur neuesten Version. Bleibt es eine Vorabversion, ist ein Paketbau fehlgeschlagen: unter **Actions → CI** den Lauf öffnen und **Re-run failed jobs** wählen.
+
 Bleibt das Feld leer, wird die Version aus `package.json` veröffentlicht. Eine Version, die schon existiert oder älter ist als die neueste, lehnt der Ablauf ab. Installierte Apps bieten das Update danach über den Update-Knopf an. Für den Paketbau braucht das Repository das Secret `SKILL_DEPLOY_KEY`.

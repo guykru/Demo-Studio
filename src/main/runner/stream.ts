@@ -25,6 +25,12 @@ export function parseStreamLine(line: string): StreamEvent | null {
 /** Login missing, expired or rejected (Claude Code wording varies by version, e.g. "Failed to authenticate: OAuth session expired"). */
 export const AUTH_RE = /not logged in|please run \/login|\/login\b|invalid api key|authenticat|oauth|session expired|token (?:has )?expired|unauthori[sz]ed|\b401\b/i
 
+/**
+ * Usage or rate limit reached. Claude Code's wording varies by version and plan ("Claude AI usage limit reached",
+ * "You've hit your session limit · resets 3pm", "5-hour limit reached", "You've reached your weekly limit").
+ */
+export const LIMIT_RE = /usage limit|limit reached|rate limit|(?:hit|reached|exceeded) your (?:[\w-]+ ){0,3}limit|limit\b.{0,40}\bresets?\b|out of (?:extra )?usage/i
+
 export function mapResult(events: StreamEvent[], stderr = ''): 'done' | 'failed' | 'needs_login' | 'paused_limit' {
   const retries = events.filter((e): e is Extract<StreamEvent, { type: 'retry' }> => e.type === 'retry')
   const results = events.filter((e): e is Extract<StreamEvent, { type: 'result' }> => e.type === 'result')
@@ -33,6 +39,6 @@ export function mapResult(events: StreamEvent[], stderr = ''): 'done' | 'failed'
   if (results.some(r => !r.ok && AUTH_RE.test(r.text))) return 'needs_login'
   if (!okResult && AUTH_RE.test(stderr)) return 'needs_login'
   if (!okResult && retries.some(r => r.error === 'rate_limit')) return 'paused_limit'
-  if (results.some(r => !r.ok && /usage limit|limit reached|rate limit/i.test(r.text))) return 'paused_limit'
+  if (results.some(r => !r.ok && LIMIT_RE.test(r.text))) return 'paused_limit'
   return okResult ? 'done' : 'failed'
 }

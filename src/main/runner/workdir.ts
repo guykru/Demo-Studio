@@ -1,9 +1,11 @@
-import { chmod, copyFile, cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, chmod, copyFile, cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
 import { UUID_RE } from '../library/store'
 import type { Job } from '../../shared/types'
 import { inputBasename } from './args'
 import type { RuntimePaths } from './runtime-types'
+
+const exists = (p: string): Promise<boolean> => access(p).then(() => true, () => false)
 
 export async function prepareWorkdir(
   job: Job, skillDir: string, jobsRoot: string, runtime: RuntimePaths,
@@ -25,11 +27,13 @@ export async function prepareWorkdir(
   const src = job.input.source
   if (src.kind === 'file') {
     await mkdir(join(wd, 'input'), { recursive: true })
-    await copyFile(src.path, join(wd, 'input', inputBasename(src.path)))
+    const target = join(wd, 'input', inputBasename(src.path))
+    // A revise runs in the original folder, which still holds the video: the original file may be gone by now.
+    await copyFile(src.path, target).catch(async (e: unknown) => { if (!rev || !(await exists(target))) throw e })
   }
   if (rev && libraryRoot) {
     await copyFile(join(libraryRoot, rev, 'demo.html'), join(wd, 'output', 'demo.html'))
-    await copyFile(join(libraryRoot, rev, 'report.md'), join(wd, 'output', 'report.md'))
+    await copyFile(join(libraryRoot, rev, 'report.md'), join(wd, 'output', 'report.md')).catch(() => undefined) // the report is optional
   }
   await writeShims(join(wd, 'bin'), runtime, platform)
   return wd

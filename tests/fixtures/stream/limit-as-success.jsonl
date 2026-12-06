@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"sess-9","cwd":"/tmp/x","tools":["Read"],"model":"claude-sonnet-4-5"}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":300,"num_turns":1,"result":"You've hit your session limit · resets 3pm","session_id":"sess-9"}

@@ -16,8 +16,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # GitHub often has no free macOS runner and cancels the job after a long wait: that must not turn the run red.
+    # macOS is still covered by the packaged-app smoke test of every release build.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     env:
       HAS_SKILL_KEY: ${{ secrets.SKILL_DEPLOY_KEY != '' }}
     steps:
@@ -146,3 +149,7 @@ jobs:
           # The three matrix jobs share one release: whoever is first creates it.
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Demo Studio $TAG" --notes "Installation: siehe README, Abschnitt Installation." --verify-tag || gh release view "$TAG" >/dev/null
           gh release upload "$TAG" ${{ matrix.installer }} --clobber
+          # The release button creates the release as a pre-release, which the app's update check ignores.
+          # It becomes the latest release only once all three installers are attached.
+          ASSETS=$(gh release view "$TAG" --json assets --jq '[.assets[].name | select(test("\\.(dmg|exe)$"))] | length')
+          if [ "$ASSETS" -ge 3 ]; then gh release edit "$TAG" --prerelease=false --latest; fi

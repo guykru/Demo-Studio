@@ -65,7 +65,7 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" --target "$(git rev-parse HEAD)" --title "Demo Studio v$VERSION" --generate-notes
+          gh release create "v$VERSION" --target "$(git rev-parse HEAD)" --title "Demo Studio v$VERSION" --generate-notes --prerelease
       - name: Start the package build for the tag
         env:
           VERSION: ${{ steps.v.outputs.version }}
@@ -73,4 +73,4 @@ jobs:
         # A tag created by a workflow does not start other workflows by itself, a manual dispatch does.
         run: |
           gh workflow run ci.yml --ref "v$VERSION"
-          echo "Release v$VERSION angelegt. Der Paketbau läuft unter Actions > CI und hängt die drei Pakete an das Release." >> "$GITHUB_STEP_SUMMARY"
+          echo "Release v$VERSION angelegt. Der Paketbau läuft unter Actions > CI und hängt die drei Pakete an das Release. Bis alle drei da sind, ist es als Vorabversion markiert; danach wird es automatisch die neueste Version." >> "$GITHUB_STEP_SUMMARY"

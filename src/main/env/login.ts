@@ -50,8 +50,12 @@ export async function cheapLoginCheck(o: {
 }): Promise<LoginResult> {
   if (!o.claude) return 'missing'
   if (!o.authStatus) return o.probe()
-  const r = await (o.exec ?? defaultExec)(o.claude, ['auth', 'status'], { env: o.env ?? process.env, timeoutMs: AUTH_STATUS_TIMEOUT_MS })
-  if (r.code !== 0 && UNKNOWN_COMMAND_RE.test(r.stdout ?? '')) return o.probe()
+  // The "unknown command" complaint goes to stderr, which only arrives through onLine.
+  const lines: string[] = []
+  const r = await (o.exec ?? defaultExec)(o.claude, ['auth', 'status'], {
+    env: o.env ?? process.env, timeoutMs: AUTH_STATUS_TIMEOUT_MS, onLine: l => { lines.push(l) },
+  })
+  if (r.code !== 0 && UNKNOWN_COMMAND_RE.test(`${r.stdout ?? ''}\n${lines.join('\n')}`)) return o.probe()
   return parseAuthStatus(r)
 }
 
