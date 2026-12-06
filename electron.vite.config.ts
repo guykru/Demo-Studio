@@ -7,7 +7,7 @@ import type { Plugin } from 'vite'
  * Content Security Policy of the packaged window: only the app's own scripts and styles, demos only in the
  * ds-demo frame, no network. Build only: the dev server needs inline scripts and a websocket for hot reload.
  */
-export const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src ds-demo:; connect-src ds-demo:; base-uri 'none'; form-action 'none'; object-src 'none'"
+export const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src ds-demo:; base-uri 'none'; form-action 'none'; object-src 'none'"
 const csp = (): Plugin => ({
   name: 'ds-csp',
   apply: 'build',
