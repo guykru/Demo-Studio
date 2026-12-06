@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from 'electron'
 import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -7,9 +7,9 @@ import { checkEnvironment, detectCaps, findClaude, probeLogin } from './env/chec
 import { cheapLoginCheck, findOnPath, launchDetached, LoginMonitor, loginCommand } from './env/login'
 import { extraPathDirs, loginShellPath, mergePath } from './env/path'
 import { ensureChromium, resolveRuntime } from './env/runtime'
-import { handleDemoProtocol, registerDemoScheme } from './demo-protocol'
+import { DEMO_SCHEME, handleDemoProtocol, registerDemoScheme } from './demo-protocol'
 import { registerIpc } from './ipc'
-import { isAppNavigation } from './navigation'
+import { isAppNavigation, isDemoNavigation } from './navigation'
 import { LibraryStore } from './library/store'
 import { Metrics } from './metrics'
 import { gracefulQuit, wireQueue } from './orchestrator'
@@ -42,11 +42,9 @@ let mainWindow: BrowserWindow | null = null
 /** Claude Code login status; created in bootstrap (before the window). */
 let loginMonitor: LoginMonitor | null = null
 
-/** Keeps a window on file:// content; external http(s) links open in the system browser. */
-function lockNavigation(win: BrowserWindow): void {
-  win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith('file://') && !(process.env['ELECTRON_RENDERER_URL'] && url.startsWith(process.env['ELECTRON_RENDERER_URL']))) e.preventDefault()
-  })
+/** A presentation window stays on its own demo; external http(s) links open in the system browser. */
+function lockNavigation(win: BrowserWindow, demoUrl: string): void {
+  win.webContents.on('will-navigate', (e, url) => { if (!isDemoNavigation(url, demoUrl)) e.preventDefault() })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -84,15 +82,20 @@ function createWindow(): BrowserWindow {
   return win
 }
 
-function presentDemo(htmlPath: string): void {
+/**
+ * Shows a demo full screen. The demo is generated HTML (built from a video and web pages), so it is loaded
+ * through the ds-demo scheme like the preview, not as a file:// page: it gets no access to local files.
+ */
+function presentDemo(demoId: string): void {
+  const demoUrl = `${DEMO_SCHEME}://${demoId.toLowerCase()}/demo.html`
   const win = new BrowserWindow({
     fullscreen: true,
     backgroundColor: '#000000',
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
-  lockNavigation(win)
+  lockNavigation(win, demoUrl)
   win.setMenuBarVisibility(false)
-  void win.loadFile(htmlPath)
+  void win.loadURL(demoUrl)
 }
 
 const send = (channel: string, payload: unknown): void => {
@@ -303,6 +306,10 @@ app.whenReady().then(async () => {
     if (win.isMinimized()) win.restore()
     win.show(); win.focus()
   })
+  // Neither the app nor a demo needs camera, microphone, location, notifications and the like: refuse them all.
+  // Full screen stays possible for demos.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen'))
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen')
   const { runner, queue } = await bootstrap()
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })

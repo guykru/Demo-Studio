@@ -10,6 +10,9 @@ on:
         description: Branch, tag or SHA of guykru/demo-from-video to bundle
         required: false
         default: main
+# The token is read-only unless a job asks for more (the release job does, to attach the installers).
+permissions:
+  contents: read
 jobs:
   test:
     if: ${{ github.event_name != 'workflow_dispatch' }}
@@ -25,6 +28,8 @@ jobs:
       HAS_SKILL_KEY: ${{ secrets.SKILL_DEPLOY_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # npm install scripts must not find the token in .git/config
       - name: Checkout skill repo
         if: ${{ env.HAS_SKILL_KEY == 'true' }}
         uses: actions/checkout@v4
@@ -32,6 +37,7 @@ jobs:
           repository: guykru/demo-from-video
           ref: main
           ssh-key: ${{ secrets.SKILL_DEPLOY_KEY }}
+          persist-credentials: false   # the deploy key is removed right after the checkout
           path: demo-from-video
       - uses: actions/setup-node@v4
         with:
@@ -83,6 +89,8 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # npm install scripts must not find the token in .git/config
       - name: Require SKILL_DEPLOY_KEY
         env:
           KEY: ${{ secrets.SKILL_DEPLOY_KEY }}
@@ -97,6 +105,7 @@ jobs:
           repository: guykru/demo-from-video
           ref: ${{ inputs.skill_ref || 'main' }}
           ssh-key: ${{ secrets.SKILL_DEPLOY_KEY }}
+          persist-credentials: false   # the deploy key is removed right after the checkout
           path: demo-from-video
       - uses: actions/setup-node@v4
         with:
