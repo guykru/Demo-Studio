@@ -110,4 +110,11 @@ npm run dist:mac     # Pakete bauen (macOS); dist:win für Windows
 
 Technik: Electron, React und TypeScript. Der Skill wird beim Build aus dem privaten Repository `guykru/demo-from-video` eingepackt. Zur Laufzeit liest die App von GitHub nur die öffentliche Release-Liste dieses Repositorys, um Updates zu finden.
 
-Die Release-Pakete baut GitHub Actions bei einem Tag `v*` und hängt sie an das GitHub-Release dieses Tags. Vor einem neuen Tag die `version` in `package.json` erhöhen: Der Update-Knopf vergleicht sie mit dem neuesten Release. Dafür braucht das Repository das Secret `SKILL_DEPLOY_KEY`.
+### Neue Version veröffentlichen
+Auf GitHub unter **Actions → Release → Run workflow** (Branch `main`) die neue Versionsnummer eingeben, zum Beispiel `0.1.2`, und starten. Der Ablauf
+
+1. schreibt die Version in `package.json`,
+2. legt den Tag `v0.1.2` und das GitHub-Release an,
+3. startet den Paketbau, der die drei Installationsdateien an das Release hängt (etwa 15 Minuten).
+
+Bleibt das Feld leer, wird die Version aus `package.json` veröffentlicht. Eine Version, die schon existiert oder älter ist als die neueste, lehnt der Ablauf ab. Installierte Apps bieten das Update danach über den Update-Knopf an. Für den Paketbau braucht das Repository das Secret `SKILL_DEPLOY_KEY`.
