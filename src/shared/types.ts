@@ -84,7 +84,8 @@ export type Unsubscribe = () => void
 
 export interface StudioApi {
   env: {
-    check(): Promise<EnvStatus>
+    /** `full`: real login probe (explicit re-check). Default: the quick status check. */
+    check(full?: boolean): Promise<EnvStatus>
     ensureChromium(): Promise<Result>
     /** Current Claude Code login status as known by main. */
     status(): Promise<ClaudeStatus>

@@ -14,6 +14,9 @@ import { fileURLToPath } from 'node:url'
 // Pinned release. Bump both together; the tag has a SHA256SUMS file next to the assets.
 export const PBS_TAG = process.env.PBS_TAG || '20261026'
 export const PBS_PYTHON = process.env.PBS_PYTHON || '3.12.16'
+// Third-party modules the skill's scripts import (contact_sheets.py, diff_shots.py: `from PIL import ...`).
+// Installed into the bundled Python as binary wheels; --check fails when one cannot be imported.
+export const PIP_PACKAGES = [{ spec: process.env.DS_PILLOW_SPEC || 'pillow==12.3.0', module: 'PIL' }]
 
 const TRIPLES = {
   'darwin-arm64': 'aarch64-apple-darwin',
@@ -50,8 +53,29 @@ export async function moveDir(src, dst, fs = { rename, cp, rm }) {
   }
 }
 
+// Arguments for the bundled interpreter: install the pinned packages as wheels only (no compiler on the build host).
+export function pipArgs(packages = PIP_PACKAGES) {
+  return ['-m', 'pip', 'install', '--no-input', '--disable-pip-version-check', '--no-warn-script-location',
+    '--only-binary=:all:', '--no-compile', ...packages.map(p => p.spec)]
+}
+
+// Names of the modules the interpreter at `py` cannot import (empty = all there).
+export function missingModules(py, packages = PIP_PACKAGES, run = execFileSync) {
+  return packages.map(p => p.module).filter(m => {
+    try { run(py, ['-c', `import ${m}`], { stdio: 'ignore' }); return false } catch { return true }
+  })
+}
+
 export function check() {
-  if (existsSync(interpreter(dest))) return
+  if (existsSync(interpreter(dest))) {
+    const missing = missingModules(interpreter(dest))
+    if (!missing.length) return
+    console.error(
+      `resources/python cannot import ${missing.join(', ')} (the skill's scripts need it).\n` +
+      `Run "node scripts/fetch-python.mjs --fetch" again.`
+    )
+    process.exit(1)
+  }
   console.error(
     `resources/python is missing (expected ${interpreter(dest)}).\n` +
     `The packaged app bundles its own Python. Run "node scripts/fetch-python.mjs --fetch" first ` +
@@ -88,6 +112,9 @@ export async function fetchPython() {
   await moveDir(join(work, 'python'), dest)
   await rm(work, { recursive: true, force: true })
   if (!existsSync(interpreter(dest))) throw new Error(`extracted archive has no ${interpreter(dest)}`)
+  execFileSync(interpreter(dest), pipArgs(), { stdio: 'inherit' })
+  const missing = missingModules(interpreter(dest))
+  if (missing.length) throw new Error(`bundled Python cannot import ${missing.join(', ')} after pip install`)
   console.log(`Python ${PBS_PYTHON} -> ${dest}`)
 }
 

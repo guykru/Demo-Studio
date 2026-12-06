@@ -6,7 +6,9 @@ import type { EnvStatus } from '../../shared/types'
 export type { EnvStatus }
 import { defaultExec, type Exec } from './exec'
 import { hasChromium } from './runtime'
+import { HELP_AUTH_RE } from './login'
 import { AUTH_RE } from '../runner/stream'
+import { BUILD_MODEL } from '../runner/args'
 
 export interface FindOpts { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; home?: string }
 
@@ -69,6 +71,8 @@ export async function checkEnvironment(opts: {
   /** Skip the lookup and use this binary. */
   claudePath?: string
   probeTimeoutMs?: number
+  /** Login check to use instead of the full `-p` probe (e.g. the cheap `claude auth status`). */
+  login?: (claude: string) => Promise<boolean | 'unknown'>
 }): Promise<EnvStatus> {
   const exec = opts.exec ?? defaultExec
   const rt = opts.runtime
@@ -77,12 +81,8 @@ export async function checkEnvironment(opts: {
   if (!path) { const f = await search(opts.findOpts ?? {}); path = f.path; cmdOnly = f.cmdOnly }
   if (path && !(await isExec(path, opts.findOpts?.platform ?? process.platform))) path = null
   const exists = async (p?: string) => !!p && (await isFile(p))
-  const out: EnvStatus = {
-    claude: { path, loggedIn: 'unknown' },
-    chromium: await hasChromium(rt.browsersPath),
-    python: await exists(rt.python),
-    ffmpeg: await exists(rt.ffmpeg),
-  }
+  const [chromium, python, ffmpeg] = await Promise.all([hasChromium(rt.browsersPath), exists(rt.python), exists(rt.ffmpeg)])
+  const out: EnvStatus = { claude: { path, loggedIn: 'unknown' }, chromium, python, ffmpeg }
   if (cmdOnly) out.claude.cmdOnly = true
   if (!path) return out
   const env: NodeJS.ProcessEnv = { ...process.env }
@@ -92,10 +92,15 @@ export async function checkEnvironment(opts: {
     for (const k of Object.keys(env)) if (k.toLowerCase() === 'path') delete env[k]
     env[overKey] = override[overKey]
   }
-  const v = await exec(path, ['--version'], { env, timeoutMs: 15_000 })
+  // Version and login are independent: ask both at once.
+  const claude = path
+  const [v, loggedIn] = await Promise.all([
+    exec(claude, ['--version'], { env, timeoutMs: 15_000 }),
+    opts.login ? opts.login(claude).catch((): 'unknown' => 'unknown') : probeLogin(claude, exec, env, opts.probeTimeoutMs),
+  ])
   const line = v.stdout?.split(/\r?\n/).find(l => l.trim())
   if (v.code === 0 && line) out.claude.version = line.trim()
-  out.claude.loggedIn = await probeLogin(path, exec, env, opts.probeTimeoutMs)
+  out.claude.loggedIn = loggedIn
   return out
 }
 
@@ -104,10 +109,13 @@ export async function checkEnvironment(opts: {
  * that catches an expired OAuth session that `claude auth status` may still report as logged in.
  */
 export async function probeLogin(claude: string, exec: Exec = defaultExec, env: NodeJS.ProcessEnv = process.env,
-  timeoutMs = PROBE_TIMEOUT_MS): Promise<boolean | 'unknown'> {
+  timeoutMs = PROBE_TIMEOUT_MS, cwd?: string): Promise<boolean | 'unknown'> {
   const lines: string[] = []
-  const p = await exec(claude, ['-p', 'Antworte nur mit OK', '--output-format', 'json', '--max-turns', '1'],
-    { env, timeoutMs, onLine: l => { lines.push(l) } })
+  // Same model as the builds (fast, and it proves the model the build needs is usable); no MCP servers;
+  // `cwd` keeps Claude Code from treating wherever the app was started (often `/`) as a project.
+  const p = await exec(claude, ['-p', 'Antworte nur mit OK', '--output-format', 'json', '--max-turns', '1',
+    '--model', BUILD_MODEL, '--strict-mcp-config'],
+    { env, timeoutMs, ...(cwd ? { cwd } : {}), onLine: l => { lines.push(l) } })
   return p.timedOut ? 'unknown' : parseLogin(p.stdout ?? '', lines.join('\n'))
 }
 
@@ -126,4 +134,14 @@ export async function supportsPermissionPrompts(claude: string, exec: Exec = def
   if (!claude) return false
   const r = await exec(claude, ['--help'], { env, timeoutMs: 15_000 })
   return r.code === 0 && /--permission-prompts\b/.test(r.stdout ?? '')
+}
+
+export interface ClaudeCaps { permissionPrompts: boolean; authStatus: boolean }
+
+/** What this claude can do, from ONE `claude --help` (each claude start costs noticeable time). */
+export async function detectCaps(claude: string, exec: Exec = defaultExec, env: NodeJS.ProcessEnv = process.env): Promise<ClaudeCaps> {
+  if (!claude) return { permissionPrompts: false, authStatus: false }
+  const r = await exec(claude, ['--help'], { env, timeoutMs: 15_000 })
+  const help = r.code === 0 ? r.stdout ?? '' : ''
+  return { permissionPrompts: /--permission-prompts\b/.test(help), authStatus: HELP_AUTH_RE.test(help) }
 }

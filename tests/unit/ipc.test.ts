@@ -255,4 +255,16 @@ describe('ipc validation', () => {
     expect(names).toContain('settings:get')
     expect(names).toContain('metrics:summary')
   })
+
+describe('env:check', () => {
+  it('asks for the quick check unless the renderer passes true', async () => {
+    const { deps, h } = await setup()
+    await h['env:check']()
+    expect(deps.checkEnv).toHaveBeenLastCalledWith(false)
+    await h['env:check']('yes')
+    expect(deps.checkEnv).toHaveBeenLastCalledWith(false)
+    await h['env:check'](true)
+    expect(deps.checkEnv).toHaveBeenLastCalledWith(true)
+  })
+})
 })

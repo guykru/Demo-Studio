@@ -10,7 +10,7 @@ const subscribe = <T>(channel: string, cb: (payload: T) => void): (() => void) =
 
 const api: StudioApi = {
   env: {
-    check: () => invoke('env:check'),
+    check: full => invoke('env:check', full === true),
     ensureChromium: () => invoke('env:ensureChromium'),
     status: () => invoke('env:status'),
     onStatus: cb => subscribe('env:status', cb),

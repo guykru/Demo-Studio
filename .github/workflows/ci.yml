@@ -110,6 +110,13 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           "${{ github.workspace }}/${{ matrix.app }}" -e "const p = require.resolve('playwright'); require('playwright'); if (!/app\.asar\.unpacked/.test(p)) throw new Error('resolved outside the app: ' + p); console.log('playwright ok', p)"
+      - name: Bundled Python imports Pillow (contact_sheets.py, diff_shots.py)
+        run: |
+          case "${{ matrix.name }}" in
+            win-*) PY="dist/win-unpacked/resources/python/python.exe" ;;
+            *) PY="${{ matrix.bundle }}/Contents/Resources/python/bin/python3" ;;
+          esac
+          "$PY" -c "import PIL; from PIL import Image, ImageDraw, ImageChops; print('pillow', PIL.__version__)"
       - name: Verify ad-hoc signature (macOS)
         if: ${{ runner.os == 'macOS' }}
         run: |

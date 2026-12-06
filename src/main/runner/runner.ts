@@ -66,8 +66,10 @@ export class ClaudeRunner extends EventEmitter {
     run.cancelState = state
     const pid = run.child?.pid
     if (!run.child || pid === undefined) { void this.finish(run, state); return }
-    if (this.platform === 'win32') this.taskkill(pid, false)
-    else this.signalGroup(pid, 'SIGINT')
+    // Windows has no interrupt for a windowless console child: `taskkill` without /F only posts WM_CLOSE,
+    // which claude never sees, so the job would just hang for the whole grace period. Kill the tree at once.
+    if (this.platform === 'win32') { this.killTree(run, pid); return }
+    this.signalGroup(pid, 'SIGINT')
     run.killTimer = setTimeout(() => this.killTree(run, pid), this.opts.killGraceMs ?? 10_000)
   }
 
@@ -86,7 +88,12 @@ export class ClaudeRunner extends EventEmitter {
     const args = ['/pid', String(pid), '/T', ...(force ? ['/F'] : [])]
     try {
       if (this.opts.exec) this.opts.exec('taskkill', args)
-      else (this.opts.spawn ?? nodeSpawn)('taskkill', args, { windowsHide: true, stdio: 'ignore' })
+      else {
+        // Full path: PATH may not hold System32. An 'error' event without a listener would crash the app.
+        const exe = join(process.env['SystemRoot'] ?? process.env['windir'] ?? 'C:\\Windows', 'System32', 'taskkill.exe')
+        ;(this.opts.spawn ?? nodeSpawn)(exe, args, { windowsHide: true, stdio: 'ignore' })
+          .on('error', e => console.error('taskkill', e))
+      }
     } catch { /* ignore */ }
   }
 
@@ -188,11 +195,15 @@ export class ClaudeRunner extends EventEmitter {
     this.current = null
     if (run.killTimer) clearTimeout(run.killTimer)
     const endedAt = new Date().toISOString()
-    const stageTimes = closeStageTimes(this.opts.queue.list().find(j => j.id === run.job.id)?.stageTimes, endedAt)
-    this.opts.queue.update(run.job.id, {
-      state, endedAt, ...(stageTimes ? { stageTimes } : {}),
-      ...(error ? { error } : {}), ...(demoId ? { demoId } : {}),
-    })
+    const now = this.opts.queue.list().find(j => j.id === run.job.id)
+    // Cancelled and already retried while the process was still dying: the job waits again, leave it alone.
+    if (!(run.cancelled && now?.state === 'waiting')) {
+      const stageTimes = closeStageTimes(now?.stageTimes, endedAt)
+      this.opts.queue.update(run.job.id, {
+        state, endedAt, ...(stageTimes ? { stageTimes } : {}),
+        ...(error ? { error } : {}), ...(demoId ? { demoId } : {}),
+      })
+    }
     this.emit('finished', run.job.id, state, error)
   }
 }

@@ -13,8 +13,11 @@ export interface IpcDeps {
   }
   metrics: { summary(): Promise<{ demos: number; medianMinutes: number }> }
   settings: { get(): Promise<Settings>; set(s: Partial<Settings>): Promise<Settings> }
-  /** Re-checks claude and login; resumes a paused queue when claude is found and not logged out. */
-  checkEnv(): Promise<EnvStatus>
+  /**
+   * Re-checks claude and login; resumes a paused queue when claude is found and not logged out.
+   * `full` runs the real `-p` probe (explicit re-check); otherwise the cheap `claude auth status` is enough.
+   */
+  checkEnv(full: boolean): Promise<EnvStatus>
   ensureChromium(): Promise<unknown>
   libraryRoot(): string
   /** Resolves to the chosen path, or undefined when the user cancelled. */
@@ -78,7 +81,7 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
   }
 
   return {
-    'env:check': async () => d.checkEnv(),
+    'env:check': async (full) => d.checkEnv(full === true),
     'env:status': async () => d.loginStatus(),
     // Arguments from the renderer are ignored on purpose: main decides what runs (the found claude binary).
     'env:openLogin': async () => {
@@ -106,7 +109,7 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
       // A login/limit/no-claude pause only ends after a fresh environment check (which resumes the queue when OK).
       const { reason } = d.queue.pauseState()
       if (reason && reason !== 'quit') {
-        try { await d.checkEnv() } catch (e) { console.error('env check on retry', e) }
+        try { await d.checkEnv(true) } catch (e) { console.error('env check on retry', e) }
       }
       d.pump()
       return { ok: true }

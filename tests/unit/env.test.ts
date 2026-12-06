@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { mkdtemp, mkdir, writeFile, chmod } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findClaude, checkEnvironment, supportsPermissionPrompts } from '../../src/main/env/check'
+import { findClaude, checkEnvironment, supportsPermissionPrompts, detectCaps, probeLogin } from '../../src/main/env/check'
 import { resolveRuntime, ensureChromium, hasChromium } from '../../src/main/env/runtime'
 import type { ExecOpts } from '../../src/main/env/exec'
 import { buildEnv } from '../../src/main/runner/workdir'
@@ -226,5 +226,37 @@ describe('supportsPermissionPrompts', () => {
   it('false when help fails or no claude', async () => {
     expect(await supportsPermissionPrompts('claude', fake(1, '--permission-prompts'))).toBe(false)
     expect(await supportsPermissionPrompts('', fake(0, '--permission-prompts'))).toBe(false)
+  })
+})
+
+describe('detectCaps', () => {
+  const help = '  --permission-prompts <target>  Who answers\n\nCommands:\n  auth       Manage authentication\n'
+  it('reads both capabilities from one --help call', async () => {
+    const calls: string[][] = []
+    const exec = async (_c: string, args: string[]) => { calls.push(args); return { code: 0, stdout: help } }
+    expect(await detectCaps('claude', exec)).toEqual({ permissionPrompts: true, authStatus: true })
+    expect(calls).toEqual([['--help']])
+  })
+  it('nothing for an old claude, a failing help or no claude', async () => {
+    expect(await detectCaps('claude', async () => ({ code: 0, stdout: '  --permission-mode <mode>\n' }))).toEqual({ permissionPrompts: false, authStatus: false })
+    expect(await detectCaps('claude', async () => ({ code: 1, stdout: help }))).toEqual({ permissionPrompts: false, authStatus: false })
+    expect(await detectCaps('', async () => ({ code: 0, stdout: help }))).toEqual({ permissionPrompts: false, authStatus: false })
+  })
+})
+
+describe('login check choice', () => {
+  it('probeLogin runs in the given folder, with the build model and without MCP servers', async () => {
+    let seen: { args: string[]; opts: ExecOpts } | undefined
+    const exec = async (_c: string, args: string[], opts: ExecOpts) => { seen = { args, opts }; return { code: 0, stdout: '{"type":"result","is_error":false,"result":"OK"}' } }
+    expect(await probeLogin('claude', exec, {}, 1000, '/data')).toBe(true)
+    expect(seen!.opts.cwd).toBe('/data')
+    expect(seen!.args).toEqual(expect.arrayContaining(['--model', 'sonnet', '--strict-mcp-config']))
+  })
+  it('checkEnvironment uses the given login check instead of the -p probe', async () => {
+    const calls: string[][] = []
+    const exec = async (_c: string, args: string[]) => { calls.push(args); return { code: 0, stdout: '9.9.9 (fake)\n' } }
+    const r = await checkEnvironment({ runtime: {}, claudePath: process.execPath, exec, login: async () => true })
+    expect(r.claude).toMatchObject({ loggedIn: true, version: '9.9.9 (fake)' })
+    expect(calls).toEqual([['--version']])
   })
 })

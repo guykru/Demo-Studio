@@ -32,7 +32,9 @@ export function buildClaudeArgs(job: Job, opts: ClaudeArgOpts = {}): string[] {
   if (i.reviseDemoId && i.reviseText) lines.push(`Überarbeite die Demo in output/: ${oneLine(i.reviseText)}`)
   lines.push('Desktop-Modus: Befolge references/DESKTOP.md.')
   const args = ['-p', lines.join('\n'), '--output-format', 'stream-json', '--verbose',
-    '--model', BUILD_MODEL, '--permission-mode', 'acceptEdits', '--allowedTools', ALLOWED]
+    '--model', BUILD_MODEL, '--permission-mode', 'acceptEdits', '--allowedTools', ALLOWED,
+    // The build needs no MCP server: the user's own servers would only slow the start and fill the context.
+    '--strict-mcp-config']
   if (opts.permissionPrompts) args.push('--permission-prompts', 'none')
   if (i.reviseDemoId && job.sessionId) args.push('--resume', job.sessionId)
   return args
