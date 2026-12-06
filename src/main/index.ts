@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron'
 import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -17,6 +17,7 @@ import { defaultLibraryRoot, jobsFile, jobsRoot } from './paths'
 import { JobQueue } from './queue/queue'
 import { ClaudeRunner } from './runner/runner'
 import { defaultLanguage, SettingsStore } from './settings'
+import { Updater } from './update'
 import type { RuntimePaths } from './runner/runtime-types'
 import type { EnvStatus, Result } from '../shared/types'
 
@@ -221,6 +222,26 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
     pump()
   }
 
+  const updater = new Updater({
+    current: app.getVersion(), platform: process.platform, arch: process.arch,
+    fetch: ((url: string, init?: RequestInit) => net.fetch(url, init)) as typeof fetch, // Electron's fetch honours the system proxy
+    downloadsDir: app.getPath('downloads'),
+    open: async file => {
+      if (process.platform === 'win32') {
+        // The setup must outlive the app, which quits right after so the setup can replace it.
+        await launchDetached({ cmd: file, args: [] }).then(r => { if (!r.ok) throw new Error(r.reason) })
+        return
+      }
+      const err = await shell.openPath(file)
+      if (err) throw new Error(err)
+    },
+    isBusy: () => runner.isBusy,
+    quit: () => { setTimeout(() => app.quit(), 500) },
+  })
+  updater.on('status', (s: unknown) => send('update:status', s))
+  // Only real installs look for updates by themselves, a little after start so nothing waits for it.
+  if (app.isPackaged && !process.env['DS_NO_UPDATE_CHECK']) setTimeout(() => { void updater.check() }, 4_000)
+
   registerIpc(ipcMain, {
     queue, library, metrics, settings,
     checkEnv: async (wantFull) => {
@@ -242,6 +263,7 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
       return status
     },
     loginStatus: () => monitor.status,
+    update: { status: () => updater.status, check: () => updater.check(), install: () => updater.install() },
     openLogin: async (): Promise<Result> => {
       if (!runtime.claude) await refreshClaude()
       if (!runtime.claude) return { ok: false, reason: 'no_claude' }

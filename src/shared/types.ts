@@ -72,6 +72,23 @@ export interface EnvStatus {
 export type ClaudeLoginState = 'checking' | 'logged_in' | 'logged_out' | 'unknown' | 'missing'
 export interface ClaudeStatus { state: ClaudeLoginState }
 
+/**
+ * App update as main last saw it. `available`: a newer release exists (`downloadable` false = no installer for
+ * this platform, open `pageUrl` instead). `ready`: the installer was downloaded and opened (`file`).
+ */
+export interface UpdateStatus {
+  state: 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error'
+  current: string
+  latest?: string
+  pageUrl?: string
+  downloadable?: boolean
+  /** Download progress in percent. */
+  progress?: number
+  file?: string
+  error?: 'check_failed' | 'download_failed' | 'verify_failed'
+  detail?: string
+}
+
 export interface Settings { language: 'de' | 'en'; libraryRoot: string }
 
 export interface HistoryEntry {
@@ -126,6 +143,14 @@ export interface StudioApi {
   }
   files: { pathFor(file: File): string }
   metrics: { summary(): Promise<{ demos: number; medianMinutes: number }> }
+  update: {
+    status(): Promise<UpdateStatus>
+    /** Asks GitHub for the latest release now. */
+    check(): Promise<UpdateStatus>
+    /** Downloads the installer of the found release and opens it. `busy` while a demo is being built. */
+    install(): Promise<Result>
+    onStatus(cb: (s: UpdateStatus) => void): Unsubscribe
+  }
   app: {
     onError(cb: (e: { code: string; message: string }) => void): Unsubscribe
     /** Opens an http(s) URL in the default browser; anything else yields `bad_url`. */

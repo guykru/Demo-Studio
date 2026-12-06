@@ -139,3 +139,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .claude-status[data-state='logged_out'] .dot, .claude-status[data-state='missing'] .dot { background: #FF3B30; }
 .claude-status[data-state='unknown'] .dot { background: #FF9F0A; }
 .iconbtn:hover { background: var(--track); color: var(--text); }
+
+.update-pill { border: 0; background: var(--accent, #0071E3); color: #fff; font-size: 12px; font-weight: 600; padding: 4px 12px; min-height: 28px; border-radius: var(--radius-pill); cursor: pointer; white-space: nowrap; }
+.update-pill:disabled { opacity: .75; cursor: default; }
+.update-pill[data-state='error'] { background: #FF3B30; }
+.update-note { align-self: center; margin: 10px 0 0; font-size: 14px; color: var(--text-2); }
+.onb-version { align-self: center; margin: 18px 0 0; font-size: 13px; color: var(--text-2); }
+.onb-version .linkbtn { font-size: 13px; padding: 0; min-height: 0; }

@@ -36,6 +36,11 @@ async function setup(m: DemoMeta | null = meta()) {
     pickDirectory: vi.fn(async () => '/picked/lib'),
     loginStatus: vi.fn(() => ({ state: 'logged_out' as const })),
     openLogin: vi.fn(async () => ({ ok: true as const })),
+    update: {
+      status: vi.fn(() => ({ state: 'idle' as const, current: '0.1.0' })),
+      check: vi.fn(async () => ({ state: 'none' as const, current: '0.1.0' })),
+      install: vi.fn(async () => ({ ok: true as const })),
+    },
   }
   return { deps, h: createHandlers(deps), queue, library }
 }
@@ -288,6 +293,22 @@ describe('jobs:clearFinished', () => {
     queue.update(queue.add(input).id, { state: 'failed' })
     vi.mocked(deps.removeWorkdirs).mockRejectedValueOnce(new Error('EBUSY'))
     expect(await h['jobs:clearFinished']()).toEqual({ ok: true, removed: 1 })
+  })
+})
+
+describe('update channels', () => {
+  it('pass through to the updater and take no arguments', async () => {
+    const { deps, h } = await setup()
+    expect(await h['update:status']()).toEqual({ state: 'idle', current: '0.1.0' })
+    expect(await h['update:check']('https://evil.test')).toEqual({ state: 'none', current: '0.1.0' })
+    expect(deps.update.check).toHaveBeenCalledWith()
+    expect(await h['update:install']('https://evil.test/x.exe')).toEqual({ ok: true })
+    expect(deps.update.install).toHaveBeenCalledWith()
+  })
+  it('a throwing install becomes a failed result', async () => {
+    const { deps, h } = await setup()
+    vi.mocked(deps.update.install).mockRejectedValueOnce(new Error('boom'))
+    expect(await h['update:install']()).toEqual({ ok: false, reason: 'download_failed' })
   })
 })
 })

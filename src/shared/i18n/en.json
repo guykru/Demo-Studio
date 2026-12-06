@@ -113,5 +113,17 @@
   "onb.login.signIn": "Sign in to Claude",
   "onb.login.signInAgain": "Sign in again",
   "onb.login.terminalHint": "Claude Code opens in a terminal. Sign in there and come back – the status updates automatically.",
-  "onb.login.openFailed": "The terminal could not be opened. Open it yourself, run `claude auth login` and sign in."
+  "onb.login.openFailed": "The terminal could not be opened. Open it yourself, run `claude auth login` and sign in.",
+  "update.available": "Update to",
+  "update.downloading": "Downloading update …",
+  "update.ready": "Update ready",
+  "update.failed": "Update failed – try again",
+  "update.hint": "Downloads the new version and opens the installer.",
+  "update.readyHint": "The new version is in your Downloads folder and has been opened. Mac: quit Demo Studio and drag the new app into Applications (replace).",
+  "update.busy": "A demo is being built right now. Please start the update afterwards.",
+  "update.version": "Version",
+  "update.check": "Check for updates",
+  "update.checking": "Checking for updates …",
+  "update.none": "You have the latest version.",
+  "update.checkFailed": "The update check failed (no connection to GitHub)."
 }

@@ -1,4 +1,4 @@
-import type { ClaudeStatus } from '../../shared/types'
+import type { ClaudeStatus, UpdateStatus } from '../../shared/types'
 import type { Key, Lang } from '../i18n'
 import { useT } from '../i18n'
 import { PillButton } from './PillButton'
@@ -16,9 +16,17 @@ export function TopBar(props: {
   onSetup: () => void
   /** Claude Code login status pushed by main; undefined until the first status arrives. */
   claude?: ClaudeStatus
+  /** App update status from main; the button only shows when a newer version exists. */
+  update?: UpdateStatus
+  onUpdate?: () => void
 }) {
   const t = useT()
   const claudeState = props.claude?.state ?? 'checking'
+  const up = props.update
+  // A failed start-up check stays quiet; only a failed download (a version is known) shows.
+  const showUpdate = !!up?.latest && (up.state === 'available' || up.state === 'downloading' || up.state === 'ready' || (up.state === 'error' && up.error !== 'check_failed'))
+  const updateLabel = !up ? '' : up.state === 'downloading' ? `${t('update.downloading')} ${up.progress ?? 0} %`
+    : up.state === 'ready' ? t('update.ready') : up.state === 'error' ? t('update.failed') : `${t('update.available')} ${up.latest}`
   return (
     <header className="topbar">
       <div className="brand">
@@ -45,6 +53,12 @@ export function TopBar(props: {
           onChange={props.onLang}
           options={[{ value: 'de', label: 'DE' }, { value: 'en', label: 'EN' }]}
         />
+        {showUpdate && (
+          <button type="button" className="update-pill" data-testid="update-button" data-state={up!.state}
+            title={t(up!.state === 'ready' ? 'update.readyHint' : 'update.hint')} disabled={up!.state === 'downloading'} onClick={props.onUpdate}>
+            {updateLabel}
+          </button>
+        )}
         <button type="button" className="claude-status" data-testid="claude-status" data-state={claudeState}
           title={t('claude.status.hint')} onClick={props.onSetup}>
           <span className="dot" aria-hidden="true" />{t(`claude.status.${claudeState}` as Key)}
