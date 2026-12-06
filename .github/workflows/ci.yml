@@ -111,6 +111,9 @@ jobs:
           cd "$RUNNER_TEMP"
           "${{ github.workspace }}/${{ matrix.app }}" -e "const p = require.resolve('playwright'); require('playwright'); if (!/app\.asar\.unpacked/.test(p)) throw new Error('resolved outside the app: ' + p); console.log('playwright ok', p)"
       - name: Bundled Python imports Pillow (contact_sheets.py, diff_shots.py)
+        env:
+          # A bytecode cache written into the .app would break its signature seal (the app itself uses PYTHONPYCACHEPREFIX).
+          PYTHONDONTWRITEBYTECODE: '1'
         run: |
           case "${{ matrix.name }}" in
             win-*) PY="dist/win-unpacked/resources/python/python.exe" ;;
