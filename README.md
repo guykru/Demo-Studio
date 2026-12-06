@@ -44,26 +44,44 @@ Fehlt etwas, führt dich die App durch die Einrichtung. Du erreichst sie später
 
 Python, ffmpeg und die Browser-Komponente bringt die App selbst mit.
 
-## Installation
-Die Installationsdateien liegen unter [Releases](../../releases): eine `.dmg` für Macs mit Apple-Chip (`arm64`), eine für Intel-Macs (`x64`) und eine `Setup.exe` für Windows.
+## Herunterladen und installieren
 
-### macOS: erster Start ohne Terminal
+### 1. Claude Code einrichten
+Demo Studio braucht [Claude Code](https://code.claude.com/docs/en/setup) auf deinem Rechner. Installiere es nach der Anleitung dort, öffne danach einmal das Terminal, gib `claude` ein und melde dich an. Hast du das schon erledigt, weiter mit Schritt 2.
+
+### 2. Die richtige Datei herunterladen
+Öffne die Seite **[Neueste Version](../../releases/latest)** und klappe dort den Abschnitt **Assets** auf. Lade die Datei für deinen Rechner:
+
+| Rechner | Datei |
+|---|---|
+| Mac mit Apple-Chip (M1 und neuer) | `Demo.Studio-<Version>-arm64.dmg` |
+| Mac mit Intel-Prozessor | `Demo.Studio-<Version>-x64.dmg` |
+| Windows | `Demo.Studio.Setup.<Version>.exe` |
+
+Welchen Chip dein Mac hat, zeigt das Apple-Menü unter **Über diesen Mac**. Steht dort «Chip: Apple M…», nimm `arm64`, bei «Prozessor: Intel» nimm `x64`. Die beiden Einträge «Source code» brauchst du nicht.
+
+### 3a. Auf dem Mac installieren
 Die App ist nicht von Apple signiert, deshalb blockiert macOS den ersten Start. Du gibst sie einmalig in den Systemeinstellungen frei, ein Terminal-Befehl ist dafür nicht nötig:
 
-1. Die `.dmg` öffnen und **Demo Studio** in den Ordner **Programme** ziehen.
-2. Demo Studio per Doppelklick starten. macOS meldet, dass die App nicht geöffnet werden kann. Die Meldung mit **Fertig** schliessen.
+1. Die heruntergeladene `.dmg` per Doppelklick öffnen und **Demo Studio** in den Ordner **Programme** ziehen.
+2. Demo Studio im Ordner Programme per Doppelklick starten. macOS meldet, dass die App nicht geöffnet werden kann. Die Meldung mit **Fertig** schliessen.
 3. **Systemeinstellungen → Datenschutz & Sicherheit** öffnen und nach unten zum Abschnitt «Sicherheit» scrollen.
 4. Beim Hinweis zu «Demo Studio» auf **Dennoch öffnen** klicken und mit deinem Mac-Passwort oder Touch ID bestätigen.
 5. Im folgenden Dialog nochmals **Dennoch öffnen** wählen.
 
-Ab dem zweiten Start öffnet sich die App normal per Doppelklick. Nach einem Update auf eine neue Version sind die Schritte einmal zu wiederholen.
+Ab dem zweiten Start öffnet sich die App normal per Doppelklick. Nach einem Update auf eine neue Version sind die Schritte 2 bis 5 einmal zu wiederholen.
 
 Ganz ohne Warnung startet eine Mac-App nur, wenn sie mit einem Apple-Entwicklerkonto signiert und von Apple notarisiert ist. Das ist für eine spätere Version vorgesehen.
 
-### Windows
-`Demo Studio Setup <Version>.exe` ausführen. Erscheint die blaue Meldung «Der Computer wurde durch Windows geschützt», auf **Weitere Informationen** und dann auf **Trotzdem ausführen** klicken.
+### 3b. Unter Windows installieren
+1. Die heruntergeladene `Demo.Studio.Setup.<Version>.exe` per Doppelklick starten.
+2. Erscheint die blaue Meldung «Der Computer wurde durch Windows geschützt», auf **Weitere Informationen** und dann auf **Trotzdem ausführen** klicken.
+3. Das Setup installiert die App und startet sie. Danach findest du Demo Studio im Startmenü.
 
-Die ausführliche Anleitung mit Hilfe bei Problemen steht in [docs/INSTALL.de.md](docs/INSTALL.de.md).
+### 4. Erster Start
+Die App prüft deine Umgebung und führt dich durch die Einrichtung (siehe oben, «Einrichtung beim ersten Start»). Sie lädt dabei einmalig eine Browser-Komponente herunter, das dauert einige Minuten. Sind alle Punkte grün, kannst du den ersten Videolink einfügen.
+
+Hilfe bei Problemen steht in [docs/INSTALL.de.md](docs/INSTALL.de.md).
 
 ## Updates
 Die App prüft kurz nach dem Start, ob auf GitHub eine neuere Version veröffentlicht ist. Dann erscheint oben rechts der Knopf **Update auf x.y.z**. Ein Klick lädt das passende Installationsprogramm in den Ordner «Downloads», prüft es und öffnet es:
