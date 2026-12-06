@@ -45,7 +45,25 @@ Fehlt etwas, führt dich die App durch die Einrichtung. Du erreichst sie später
 Python, ffmpeg und die Browser-Komponente bringt die App selbst mit.
 
 ## Installation
-Die erste Version ist nicht signiert, macOS und Windows warnen deshalb beim ersten Öffnen. Die Schritte dazu stehen in [docs/INSTALL.de.md](docs/INSTALL.de.md).
+Die Installationsdateien liegen unter [Releases](../../releases): eine `.dmg` für Macs mit Apple-Chip (`arm64`), eine für Intel-Macs (`x64`) und eine `Setup.exe` für Windows.
+
+### macOS: erster Start ohne Terminal
+Die App ist nicht von Apple signiert, deshalb blockiert macOS den ersten Start. Du gibst sie einmalig in den Systemeinstellungen frei, ein Terminal-Befehl ist dafür nicht nötig:
+
+1. Die `.dmg` öffnen und **Demo Studio** in den Ordner **Programme** ziehen.
+2. Demo Studio per Doppelklick starten. macOS meldet, dass die App nicht geöffnet werden kann. Die Meldung mit **Fertig** schliessen.
+3. **Systemeinstellungen → Datenschutz & Sicherheit** öffnen und nach unten zum Abschnitt «Sicherheit» scrollen.
+4. Beim Hinweis zu «Demo Studio» auf **Dennoch öffnen** klicken und mit deinem Mac-Passwort oder Touch ID bestätigen.
+5. Im folgenden Dialog nochmals **Dennoch öffnen** wählen.
+
+Ab dem zweiten Start öffnet sich die App normal per Doppelklick. Nach einem Update auf eine neue Version sind die Schritte einmal zu wiederholen.
+
+Ganz ohne Warnung startet eine Mac-App nur, wenn sie mit einem Apple-Entwicklerkonto signiert und von Apple notarisiert ist. Das ist für eine spätere Version vorgesehen.
+
+### Windows
+`Demo Studio Setup <Version>.exe` ausführen. Erscheint die blaue Meldung «Der Computer wurde durch Windows geschützt», auf **Weitere Informationen** und dann auf **Trotzdem ausführen** klicken.
+
+Die ausführliche Anleitung mit Hilfe bei Problemen steht in [docs/INSTALL.de.md](docs/INSTALL.de.md).
 
 ## Regeln, die immer gelten
 - Alle Daten in den Demos sind fiktiv.
@@ -66,4 +84,4 @@ npm run dist:mac     # Pakete bauen (macOS); dist:win für Windows
 
 Technik: Electron, React und TypeScript. Der Skill wird beim Build aus dem privaten Repository `guykru/demo-from-video` eingepackt, zur Laufzeit greift die App nie auf GitHub zu.
 
-Die Release-Pakete baut GitHub Actions bei einem Tag `v*`. Dafür braucht das Repository das Secret `SKILL_DEPLOY_KEY`.
+Die Release-Pakete baut GitHub Actions bei einem Tag `v*` und hängt sie an das GitHub-Release dieses Tags. Dafür braucht das Repository das Secret `SKILL_DEPLOY_KEY`.

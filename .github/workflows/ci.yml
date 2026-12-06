@@ -37,8 +37,11 @@ jobs:
       - run: npm ci
       - run: npm test
 
-  # Unsigned team release builds. Runs on tag v* and on manual dispatch; never publishes (artifacts only).
+  # Unsigned team release builds. Runs on tag v* and on manual dispatch. A manual run only keeps workflow
+  # artifacts; a tag also attaches the installers to the GitHub release of that tag (this private repository).
   release:
+    permissions:
+      contents: write
     if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
@@ -111,6 +114,9 @@ jobs:
           cd "$RUNNER_TEMP"
           "${{ github.workspace }}/${{ matrix.app }}" -e "const p = require.resolve('playwright'); require('playwright'); if (!/app\.asar\.unpacked/.test(p)) throw new Error('resolved outside the app: ' + p); console.log('playwright ok', p)"
       - name: Bundled Python imports Pillow (contact_sheets.py, diff_shots.py)
+        env:
+          # A bytecode cache written into the .app would break its signature seal (the app itself uses PYTHONPYCACHEPREFIX).
+          PYTHONDONTWRITEBYTECODE: '1'
         run: |
           case "${{ matrix.name }}" in
             win-*) PY="dist/win-unpacked/resources/python/python.exe" ;;
@@ -131,3 +137,12 @@ jobs:
           name: demo-studio-${{ matrix.name }}
           path: ${{ matrix.installer }}
           if-no-files-found: error
+      - name: Attach installer to the GitHub release (tags only)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The three matrix jobs share one release: whoever is first creates it.
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Demo Studio $TAG" --notes "Installation: siehe README, Abschnitt Installation." --verify-tag || gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" ${{ matrix.installer }} --clobber
