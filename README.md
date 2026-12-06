@@ -84,4 +84,4 @@ npm run dist:mac     # Pakete bauen (macOS); dist:win für Windows
 
 Technik: Electron, React und TypeScript. Der Skill wird beim Build aus dem privaten Repository `guykru/demo-from-video` eingepackt, zur Laufzeit greift die App nie auf GitHub zu.
 
-Die Release-Pakete baut GitHub Actions bei einem Tag `v*`. Dafür braucht das Repository das Secret `SKILL_DEPLOY_KEY`.
+Die Release-Pakete baut GitHub Actions bei einem Tag `v*` und hängt sie an das GitHub-Release dieses Tags. Dafür braucht das Repository das Secret `SKILL_DEPLOY_KEY`.
