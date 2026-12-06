@@ -114,9 +114,9 @@ Technik: Electron, React und TypeScript. Der Skill wird beim Build aus dem priva
 Auf GitHub unter **Actions → Release → Run workflow** (Branch `main`) die neue Versionsnummer eingeben, zum Beispiel `0.1.2`, und starten. Der Ablauf
 
 1. schreibt die Version in `package.json`,
-2. legt den Tag `v0.1.2` und das GitHub-Release an,
+2. legt den Tag `v0.1.2` und das GitHub-Release als Entwurf an,
 3. startet den Paketbau, der die drei Installationsdateien an das Release hängt (etwa 15 Minuten).
 
-Bis alle drei Dateien angehängt sind, ist das Release als Vorabversion (Pre-release) markiert und wird Nutzern noch nicht als Update angeboten. Danach wird es automatisch zur neuesten Version. Bleibt es eine Vorabversion, ist ein Paketbau fehlgeschlagen: unter **Actions → CI** den Lauf öffnen und **Re-run failed jobs** wählen.
+Bis alle drei Dateien angehängt sind, ist das Release ein Entwurf (Draft): nur du siehst ihn, Nutzern wird noch nichts angeboten. Danach wird es automatisch veröffentlicht und ist die neueste Version. Bleibt es ein Entwurf, ist ein Paketbau fehlgeschlagen: unter **Actions → CI** den Lauf öffnen und **Re-run failed jobs** wählen. An ein veröffentlichtes Release wird nichts mehr angehängt; Releases bitte nur über diesen Ablauf anlegen, nicht von Hand auf der Release-Seite.
 
 Bleibt das Feld leer, wird die Version aus `package.json` veröffentlicht. Eine Version, die schon existiert oder älter ist als die neueste, lehnt der Ablauf ab. Installierte Apps bieten das Update danach über den Update-Knopf an. Für den Paketbau braucht das Repository das Secret `SKILL_DEPLOY_KEY`.

@@ -65,7 +65,12 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" --target "$(git rev-parse HEAD)" --title "Demo Studio v$VERSION" --generate-notes --prerelease
+          # The release starts as a draft (invisible to everyone, also to the app's update check). The package
+          # build attaches the installers and then publishes it. Nothing is added to a release after it is
+          # published, which is what GitHub's "immutable releases" setting requires.
+          git tag "v$VERSION"
+          git push origin "v$VERSION"
+          gh release create "v$VERSION" --verify-tag --title "Demo Studio v$VERSION" --generate-notes --draft
       - name: Start the package build for the tag
         env:
           VERSION: ${{ steps.v.outputs.version }}
@@ -73,4 +78,4 @@ jobs:
         # A tag created by a workflow does not start other workflows by itself, a manual dispatch does.
         run: |
           gh workflow run ci.yml --ref "v$VERSION"
-          echo "Release v$VERSION angelegt. Der Paketbau läuft unter Actions > CI und hängt die drei Pakete an das Release. Bis alle drei da sind, ist es als Vorabversion markiert; danach wird es automatisch die neueste Version." >> "$GITHUB_STEP_SUMMARY"
+          echo "Release v$VERSION angelegt. Der Paketbau läuft unter Actions > CI und hängt die drei Pakete an das Release. Bis alle drei da sind, bleibt es ein unsichtbarer Entwurf; danach wird es automatisch veröffentlicht." >> "$GITHUB_STEP_SUMMARY"
