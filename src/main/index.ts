@@ -1,9 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { checkEnvironment, findClaude, probeLogin, supportsPermissionPrompts } from './env/check'
-import { cheapLoginCheck, findOnPath, launchDetached, LoginMonitor, loginCommand, supportsAuthStatus } from './env/login'
+import { homedir } from 'node:os'
+import { checkEnvironment, detectCaps, findClaude, probeLogin } from './env/check'
+import { cheapLoginCheck, findOnPath, launchDetached, LoginMonitor, loginCommand } from './env/login'
+import { extraPathDirs, loginShellPath, mergePath } from './env/path'
 import { ensureChromium, resolveRuntime } from './env/runtime'
 import { handleDemoProtocol, registerDemoScheme } from './demo-protocol'
 import { registerIpc } from './ipc'
@@ -23,8 +25,17 @@ const KILL_GRACE_MS = 5_000
 /** How long quit waits for the running job; longer than the kill grace, force-kills the tree after it. */
 const QUIT_WAIT_MS = 12_000
 
+// One instance per user-data folder: a second one would run the same queue and overwrite jobs.json.
+const firstInstance = app.requestSingleInstanceLock()
+if (!firstInstance) app.quit()
+
 // Must be registered before the app is ready.
 registerDemoScheme(protocol)
+
+/** PATH key as this OS spells it (`Path` on Windows). */
+const pathKey = (): string => Object.keys(process.env).find(k => k.toLowerCase() === 'path') ?? 'PATH'
+/** Adds dirs to this process's PATH, so claude (and the `node` a script-installed claude needs) is found by every child. */
+const addToPath = (dirs: string[]): void => { process.env[pathKey()] = mergePath(process.env[pathKey()] ?? '', dirs) }
 
 let mainWindow: BrowserWindow | null = null
 /** Claude Code login status; created in bootstrap (before the window). */
@@ -107,29 +118,62 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
     isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath(),
     userData, execPath: process.execPath, claude: claude ?? '',
   })
-  const runtime = resolve(await findClaude())
-  runtime.permissionPrompts = await supportsPermissionPrompts(runtime.claude)
-  let authStatus = await supportsAuthStatus(runtime.claude)
-  if (!runtime.claude) queue.setPaused('no_claude')
-
-  /** Re-resolves claude (it may have been installed since startup); returns the found binary or null. */
-  const refreshClaude = async (): Promise<string | null> => {
+  // A Finder/Dock start on macOS has no shell PATH: add the usual install locations first.
+  addToPath(extraPathDirs(process.platform, homedir()))
+  let askedShell = false
+  /** Finds claude; when it is nowhere on PATH, asks the login shell for its PATH once (nvm, asdf, custom installs). */
+  const locateClaude = async (): Promise<string | null> => {
     const found = await findClaude()
+    if (found || askedShell || process.platform === 'win32') return found
+    askedShell = true
+    const shellPath = await loginShellPath().catch(() => null)
+    if (!shellPath) return null
+    addToPath(shellPath.split(':'))
+    return findClaude()
+  }
+
+  const runtime = resolve(await locateClaude())
+  if (!runtime.claude) queue.setPaused('no_claude')
+  let authStatus = false
+  /** Capabilities of the current claude (one `--help`); read in the background so the window opens at once. */
+  let caps: Promise<void> = Promise.resolve()
+  const loadCaps = (claude: string): Promise<void> => {
+    caps = detectCaps(claude).then(c => {
+      if (runtime.claude !== claude) return
+      runtime.permissionPrompts = c.permissionPrompts
+      authStatus = c.authStatus
+    }).catch(e => console.error('claude --help', e))
+    return caps
+  }
+  if (runtime.claude) void loadCaps(runtime.claude)
+
+  /**
+   * Re-resolves claude (it may have been installed since startup); returns the found binary or null.
+   * `redetect` reads its capabilities again even when the path is the same (it may have been updated).
+   */
+  const refreshClaude = async (redetect = false): Promise<string | null> => {
+    const found = await locateClaude()
     if (found) {
-      Object.assign(runtime, resolve(found), { permissionPrompts: await supportsPermissionPrompts(found) })
-      authStatus = await supportsAuthStatus(found)
+      const changed = found !== runtime.claude
+      if (changed) Object.assign(runtime, resolve(found), { permissionPrompts: runtime.permissionPrompts })
+      if (changed || redetect) await loadCaps(found)
     }
     return found
+  }
+  /** Full probe in the app's own data folder (not wherever the app was started from). */
+  const probe = (claude: string): Promise<boolean | 'unknown'> => probeLogin(claude, undefined, process.env, undefined, userData)
+  const cheapLogin = async (claude: string): Promise<boolean | 'unknown' | 'missing'> => {
+    await caps
+    return cheapLoginCheck({ claude, authStatus, probe: () => probe(claude) })
   }
   const monitor = new LoginMonitor({
     cheap: async () => {
       if (!runtime.claude) await refreshClaude()
-      const claude = runtime.claude
-      return cheapLoginCheck({ claude, authStatus, probe: () => probeLogin(claude) })
+      return cheapLogin(runtime.claude)
     },
     full: async () => {
       if (!runtime.claude) await refreshClaude()
-      return runtime.claude ? probeLogin(runtime.claude) : 'missing'
+      return runtime.claude ? probe(runtime.claude) : 'missing'
     },
   })
   loginMonitor = monitor
@@ -145,11 +189,12 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
     },
     // Logged out: keep the job waiting and pause with 'login' instead of letting the build fail.
     preflight: async () => {
+      await caps // the build's arguments depend on what this claude supports
       const r = await monitor.check('cheap')
       return r === false ? 'login' : r === 'missing' ? 'no_claude' : null
     },
   })
-  queue.on('changed', () => send('jobs:changed', queue.list()))
+  queue.on('changed', () => send('jobs:changed', queue.visible()))
   queue.on('paused', (s: unknown) => send('queue:state', s))
   runner.on('finished', (_id: string, state: string) => { if (state === 'needs_login') monitor.markAuthFailed() })
   monitor.on('status', (st: unknown) => {
@@ -157,6 +202,8 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
     // A successful re-check (focus, pre-flight, "Erneut prüfen") ends a login/no-claude pause.
     const { reason } = queue.pauseState()
     if (monitor.status.state === 'logged_in' && runtime.claude && (reason === 'login' || reason === 'no_claude')) {
+      // The jobs the missing login stopped go back in line: nobody has to press "retry" after signing in.
+      if (reason === 'login') queue.requeue('needs_login')
       queue.setPaused(null)
       pump()
     }
@@ -164,19 +211,29 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
   runner.on('progress', (id: string, stage: string, detail?: string) => send('jobs:progress', { id, stage, detail }))
 
   const resume = (): void => {
-    if (runtime.claude && queue.pauseState().reason !== 'quit') queue.setPaused(null)
+    const { reason } = queue.pauseState()
+    if (runtime.claude && reason !== 'quit') {
+      // An explicit re-check resumes the queue: the jobs that the pause stopped continue with it.
+      if (reason === 'login') queue.requeue('needs_login')
+      if (reason === 'limit') queue.requeue('paused_limit')
+      queue.setPaused(null)
+    }
     pump()
   }
 
   registerIpc(ipcMain, {
     queue, library, metrics, settings,
-    checkEnv: async () => {
-      // Re-resolve: claude may have been installed or logged in since startup. Full probe (catches an expired OAuth session).
+    checkEnv: async (wantFull) => {
+      // Re-resolve: claude may have been installed or logged in since startup.
+      // Full = the `-p` probe (a real request; catches an expired OAuth session): on an explicit re-check, or
+      // while `auth status` is not trusted. Otherwise the cheap `claude auth status`: no request, no waiting.
+      const full = wantFull || monitor.isSuspect
       const check: Promise<{ found: string | null; status: EnvStatus }> = (async () => {
-        const found = await refreshClaude()
-        return { found, status: await checkEnvironment({ runtime, claudePath: found ?? undefined }) }
+        const found = await refreshClaude(full)
+        const login = full ? probe : async (c: string) => { const r = await cheapLogin(c); return r === 'missing' ? 'unknown' as const : r }
+        return { found, status: await checkEnvironment({ runtime, claudePath: found ?? undefined, login }) }
       })()
-      await monitor.check('full', async () => {
+      await monitor.check(full ? 'full' : 'cheap', async () => {
         const { status } = await check
         return status.claude.path ? status.claude.loggedIn : 'missing'
       })
@@ -209,11 +266,21 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
     present: presentDemo,
     pump,
     cancelRunning: () => runner.cancel(),
+    removeWorkdirs: async ids => {
+      await Promise.all(ids.map(id => rm(join(jobsRoot(userData), id), { recursive: true, force: true, maxRetries: 3 }).catch(e => console.error('rm workdir', e))))
+    },
   })
   return { runner, queue }
 }
 
 app.whenReady().then(async () => {
+  if (!firstInstance) return
+  app.on('second-instance', () => {
+    const win = mainWindow ?? BrowserWindow.getAllWindows()[0]
+    if (!win) { createWindow(); return }
+    if (win.isMinimized()) win.restore()
+    win.show(); win.focus()
+  })
   const { runner, queue } = await bootstrap()
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })

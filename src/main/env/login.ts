@@ -14,11 +14,14 @@ export type LoginResult = boolean | 'unknown' | 'missing'
 
 const AUTH_STATUS_TIMEOUT_MS = 15_000
 
+/** The `auth` command in the Commands list of `claude --help`. */
+export const HELP_AUTH_RE = /^\s+auth\b/m
+
 /** True when `claude --help` lists the `auth` command (`claude auth status|login|logout`). Older versions lack it. */
 export async function supportsAuthStatus(claude: string, exec: Exec = defaultExec, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
   if (!claude) return false
   const r = await exec(claude, ['--help'], { env, timeoutMs: AUTH_STATUS_TIMEOUT_MS })
-  return r.code === 0 && /^\s+auth\b/m.test(r.stdout ?? '')
+  return r.code === 0 && HELP_AUTH_RE.test(r.stdout ?? '')
 }
 
 /** `claude auth status` prints JSON (`loggedIn`) and exits 0 when logged in, 1 when not. */
@@ -83,6 +86,9 @@ export class LoginMonitor extends EventEmitter {
   }
 
   get status(): ClaudeStatus { return { ...this.current } }
+
+  /** True while `auth status` is not trusted (an auth error was seen): only the full probe counts then. */
+  get isSuspect(): boolean { return this.suspect }
 
   /** Applies a result. `full` results also decide whether `auth status` can be trusted. */
   report(result: LoginResult, mode: Mode): void {

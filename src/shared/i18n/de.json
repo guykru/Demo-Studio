@@ -32,6 +32,8 @@
   "queue.empty": "Die Warteschlange ist leer.",
   "queue.elapsed": "Dauer",
   "queue.cancel": "Abbrechen",
+  "queue.clear": "Verlauf löschen",
+  "queue.clearHint": "Entfernt alle beendeten Aufträge aus der Liste. Fertige Demos bleiben in der Bibliothek.",
   "queue.retry": "Erneut versuchen",
   "queue.stages": "Fortschritt",
   "queue.stageTime": "Dauer dieser Phase",

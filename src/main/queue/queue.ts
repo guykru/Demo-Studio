@@ -2,7 +2,11 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { Job, JobInput, PauseReason, QueueState } from '../../shared/types'
+import type { Job, JobInput, JobState, PauseReason, QueueState } from '../../shared/types'
+
+/** States a job can be cancelled from / retried from. Anything else is a stale click and is ignored. */
+const CANCELLABLE = new Set<JobState>(['waiting', 'running'])
+const RETRYABLE = new Set<JobState>(['failed', 'needs_login', 'paused_limit', 'interrupted', 'cancelled'])
 
 export class JobQueue extends EventEmitter {
   private jobs: Job[] = []
@@ -25,7 +29,11 @@ export class JobQueue extends EventEmitter {
 
   async load(): Promise<void> {
     try {
-      this.jobs = JSON.parse(await readFile(this.file, 'utf8')) as Job[]
+      const raw: unknown = JSON.parse(await readFile(this.file, 'utf8'))
+      // A damaged or hand-edited file must not take the app down: keep only entries that look like jobs.
+      this.jobs = (Array.isArray(raw) ? raw : []).filter((j): j is Job =>
+        !!j && typeof j === 'object' && typeof (j as Job).id === 'string' && typeof (j as Job).state === 'string'
+        && !!(j as Job).input && typeof (j as Job).input === 'object' && !!(j as Job).input.source)
     } catch {
       this.jobs = []
     }
@@ -41,17 +49,29 @@ export class JobQueue extends EventEmitter {
 
   cancel(id: string): void {
     const j = this.find(id)
-    if (!j) return
+    if (!j || !CANCELLABLE.has(j.state)) return
     j.state = 'cancelled'
     this.changed()
   }
 
   retry(id: string): void {
     const j = this.find(id)
-    if (!j) return
+    if (!j || !RETRYABLE.has(j.state)) return
+    this.reset(j)
+    this.changed()
+  }
+
+  /** Puts every job in `state` back in line (e.g. `needs_login` jobs once the login is back). Returns how many. */
+  requeue(state: 'needs_login' | 'paused_limit'): number {
+    const hit = this.jobs.filter(j => j.state === state)
+    for (const j of hit) this.reset(j)
+    if (hit.length) this.changed()
+    return hit.length
+  }
+
+  private reset(j: Job): void {
     j.state = 'waiting'
     delete j.error; delete j.stage; delete j.detail; delete j.startedAt; delete j.endedAt; delete j.stageTimes
-    this.changed()
   }
 
   next(): Job | undefined {
@@ -72,6 +92,28 @@ export class JobQueue extends EventEmitter {
   }
 
   list(): Job[] { return this.jobs.map(j => ({ ...j })) }
+
+  /** The jobs the user sees: everything not cleared from the history. */
+  visible(): Job[] { return this.list().filter(j => !j.archived) }
+
+  /**
+   * Clears the history: every job that is neither waiting nor running goes away. Jobs that produced a demo
+   * are only hidden, because a later revise resumes in their folder. Returns the jobs that were removed
+   * for good and own a folder nobody else needs (the caller deletes those folders).
+   */
+  clearFinished(): { cleared: number; removed: Job[] } {
+    const gone = this.jobs.filter(j => !j.archived && !CANCELLABLE.has(j.state))
+    if (!gone.length) return { cleared: 0, removed: [] }
+    const removed: Job[] = []
+    for (const j of gone) {
+      if (j.state === 'done' && j.demoId) j.archived = true
+      else removed.push({ ...j })
+    }
+    const drop = new Set(removed.map(j => j.id))
+    this.jobs = this.jobs.filter(j => !drop.has(j.id))
+    this.changed()
+    return { cleared: gone.length, removed: removed.filter(j => !j.workdirOf) }
+  }
 
   private find(id: string): Job | undefined { return this.jobs.find(j => j.id === id) }
 

@@ -39,10 +39,15 @@ export class LibraryStore {
   async list(): Promise<DemoMeta[]> {
     let names: string[]
     try { names = await readdir(this.root) } catch { return [] }
-    const metas: DemoMeta[] = []
-    for (const n of names) {
-      try { metas.push(await readJson<DemoMeta>(join(this.root, n, 'meta.json'))) } catch { /* skip */ }
-    }
+    // All at once (a big library on a network or cloud-synced folder is slow one by one). A folder without a
+    // usable meta.json (foreign folder, half-written or hand-edited file) is skipped, never fatal.
+    const read = await Promise.all(names.filter(n => UUID_RE.test(n)).map(async n => {
+      try {
+        const m = await readJson<DemoMeta>(join(this.root, n, 'meta.json'))
+        return m && typeof m === 'object' && m.id === n && typeof m.title === 'string' && typeof m.createdAt === 'string' ? m : null
+      } catch { return null }
+    }))
+    const metas = read.filter((m): m is DemoMeta => m !== null)
     return metas.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
 
@@ -92,10 +97,13 @@ export class LibraryStore {
       ? { at: now, kind: 'revised', text: job.input.reviseText, durationMs, ...timing }
       : { at: now, kind: 'created', durationMs, ...timing })
 
+    // result.json is written by the model: never trust its types.
+    const str = (v: unknown, fallback: string): string => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 300) : fallback)
+    const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0)
     const meta: DemoMeta = {
-      id, title: result.title, vendor: result.vendor,
+      id, title: str(result.title, 'Demo'), vendor: str(result.vendor, ''),
       language: job.input.language, audience: job.input.audience,
-      chapters: result.chapters, steps: result.steps,
+      chapters: count(result.chapters), steps: count(result.steps),
       ...(job.input.source.kind === 'url' ? { sourceUrl: job.input.source.url } : {}),
       createdAt, updatedAt: now, skillVersion: this.skillVersion,
       tests: { validator: t.validator, walk: t.walk, inconsistent: t.inconsistent },

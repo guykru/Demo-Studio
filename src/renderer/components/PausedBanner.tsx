@@ -16,7 +16,7 @@ export function PausedBanner() {
   }, [refresh])
   const recheck = async () => {
     setChecking(true)
-    try { await window.studio.env.check() } catch { /* banner stays */ }
+    try { await window.studio.env.check(true) } catch { /* banner stays */ }
     await refresh()
     setChecking(false)
   }

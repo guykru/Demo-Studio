@@ -64,6 +64,8 @@ export function buildEnv(
   env.DS_WORKDIR = workdir
   env.DS_NODE = rt.electron
   if (rt.python) env.DS_PYTHON = rt.python
+  // The bundled Python sits inside the (read-only, signed) app: keep its bytecode cache in the job folder instead.
+  env.PYTHONPYCACHEPREFIX = join(workdir, 'working', '.pycache')
   if (rt.ffmpeg) env.DS_FFMPEG = rt.ffmpeg
   if (rt.chromium) env.DS_CHROMIUM = rt.chromium
   if (rt.nodePath) env.NODE_PATH = rt.nodePath

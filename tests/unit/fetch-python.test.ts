@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { tarCommand, moveDir, PBS_TAG, PBS_PYTHON, assetName } from '../../scripts/fetch-python.mjs'
+import { tarCommand, moveDir, PBS_TAG, PBS_PYTHON, assetName, pipArgs, missingModules, PIP_PACKAGES } from '../../scripts/fetch-python.mjs'
 
 describe('tarCommand', () => {
   it('uses the Windows system bsdtar explicitly on win32', () => {
@@ -42,5 +42,22 @@ describe('pins', () => {
     if (!process.env.PBS_TAG) expect(PBS_TAG).toBe('20261026')
     if (!process.env.PBS_PYTHON) expect(PBS_PYTHON).toBe('3.12.16')
     expect(assetName('linux', 'x64')).toBe(`cpython-${PBS_PYTHON}+${PBS_TAG}-x86_64-unknown-linux-gnu-install_only.tar.gz`)
+  })
+})
+
+describe('bundled Python packages', () => {
+  it('bundles Pillow: the skill scripts import PIL', () => {
+    expect(PIP_PACKAGES.map(p => p.module)).toContain('PIL')
+  })
+  it('installs wheels only, without prompting', () => {
+    const a = pipArgs([{ spec: 'pillow==1', module: 'PIL' }])
+    expect(a.slice(0, 3)).toEqual(['-m', 'pip', 'install'])
+    expect(a).toContain('--only-binary=:all:')
+    expect(a[a.length - 1]).toBe('pillow==1')
+  })
+  it('reports modules the interpreter cannot import', () => {
+    const run = vi.fn((_py: string, args: string[]) => { if (args[1] === 'import nope') throw new Error('ModuleNotFoundError') })
+    expect(missingModules('py', [{ spec: 'a', module: 'json' }, { spec: 'b', module: 'nope' }], run as never)).toEqual(['nope'])
+    expect(run).toHaveBeenCalledWith('py', ['-c', 'import json'], { stdio: 'ignore' })
   })
 })

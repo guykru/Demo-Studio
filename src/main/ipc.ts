@@ -13,8 +13,11 @@ export interface IpcDeps {
   }
   metrics: { summary(): Promise<{ demos: number; medianMinutes: number }> }
   settings: { get(): Promise<Settings>; set(s: Partial<Settings>): Promise<Settings> }
-  /** Re-checks claude and login; resumes a paused queue when claude is found and not logged out. */
-  checkEnv(): Promise<EnvStatus>
+  /**
+   * Re-checks claude and login; resumes a paused queue when claude is found and not logged out.
+   * `full` runs the real `-p` probe (explicit re-check); otherwise the cheap `claude auth status` is enough.
+   */
+  checkEnv(full: boolean): Promise<EnvStatus>
   ensureChromium(): Promise<unknown>
   libraryRoot(): string
   /** Resolves to the chosen path, or undefined when the user cancelled. */
@@ -25,6 +28,8 @@ export interface IpcDeps {
   pump(): void
   /** Cancel the job currently executing in the runner (kills the claude process). */
   cancelRunning(): void
+  /** Deletes the working folders of jobs that were removed from the history (best effort). */
+  removeWorkdirs(jobIds: string[]): Promise<void>
   /** Folder picker (openDirectory + createDirectory). Resolves to an absolute path, or undefined when cancelled. */
   pickDirectory(): Promise<string | undefined>
   /** Open a URL in the system browser. Only called with validated http(s) URLs. */
@@ -78,7 +83,7 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
   }
 
   return {
-    'env:check': async () => d.checkEnv(),
+    'env:check': async (full) => d.checkEnv(full === true),
     'env:status': async () => d.loginStatus(),
     // Arguments from the renderer are ignored on purpose: main decides what runs (the found claude binary).
     'env:openLogin': async () => {
@@ -87,7 +92,7 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
     'env:ensureChromium': async () => {
       try { await d.ensureChromium(); return { ok: true } } catch (e) { return fail(e instanceof Error ? e.message : 'chromium_install_failed') }
     },
-    'jobs:list': async () => d.queue.list(),
+    'jobs:list': async () => d.queue.visible(),
     'jobs:add': async (raw) => {
       const v = validateInput(raw)
       if (!v.ok) return v
@@ -106,10 +111,15 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
       // A login/limit/no-claude pause only ends after a fresh environment check (which resumes the queue when OK).
       const { reason } = d.queue.pauseState()
       if (reason && reason !== 'quit') {
-        try { await d.checkEnv() } catch (e) { console.error('env check on retry', e) }
+        try { await d.checkEnv(true) } catch (e) { console.error('env check on retry', e) }
       }
       d.pump()
       return { ok: true }
+    },
+    'jobs:clearFinished': async () => {
+      const { cleared, removed } = d.queue.clearFinished()
+      try { await d.removeWorkdirs(removed.map(j => j.id).filter(id => UUID_RE.test(id))) } catch (e) { console.error('removeWorkdirs', e) }
+      return { ok: true, removed: cleared }
     },
     'queue:state': async () => d.queue.pauseState(),
     'library:list': async () => d.library.list(),

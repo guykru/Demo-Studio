@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 
 export interface ExecOpts {
   env?: NodeJS.ProcessEnv
+  cwd?: string
   timeoutMs?: number
   onLine?: (line: string) => void
 }
@@ -14,7 +15,7 @@ export const defaultExec: Exec = (cmd, args, opts) => new Promise(resolve => {
   const finish = (r: ExecResult) => { if (!done) { done = true; clearTimeout(timer); resolve(r) } }
   let child
   try {
-    child = spawn(cmd, args, { shell: false, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    child = spawn(cmd, args, { shell: false, env: opts.env, cwd: opts.cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   } catch { return resolve({ code: null }) }
   const timer = opts.timeoutMs ? setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, opts.timeoutMs) : undefined
   const feed = (isOut: boolean) => {

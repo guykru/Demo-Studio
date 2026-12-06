@@ -17,6 +17,7 @@ function mockStudio(jobs: Job[] = [], pathFor: (f: File) => string = (f) => `/x/
       add: vi.fn().mockResolvedValue({ ok: true, job: job({}) }),
       cancel: vi.fn().mockResolvedValue({ ok: true }),
       retry: vi.fn().mockResolvedValue({ ok: true }),
+      clearFinished: vi.fn().mockResolvedValue({ ok: true, removed: 1 }),
       onChanged: vi.fn(() => () => {}),
       onProgress: vi.fn(() => () => {})
     },
@@ -134,5 +135,16 @@ describe('document-level drop guard', () => {
       document.body.dispatchEvent(ev)
       expect(ev.defaultPrevented).toBe(true)
     }
+  })
+  it('offers "Verlauf löschen" only when there are ended jobs', async () => {
+    const api = mockStudio([job({ id: 'a', state: 'failed', error: 'x' }), job({ id: 'b' })])
+    await openQueue()
+    fireEvent.click(await screen.findByRole('button', { name: 'Verlauf löschen' }))
+    expect(api.jobs.clearFinished).toHaveBeenCalledTimes(1)
+    cleanup()
+    mockStudio([job({ id: 'b' })])
+    await openQueue()
+    await screen.findByText('https://youtu.be/abc')
+    expect(screen.queryByRole('button', { name: 'Verlauf löschen' })).toBeNull()
   })
 })

@@ -31,13 +31,14 @@ export function Onboarding({ initial, onFinish }: { initial?: EnvStatus; onFinis
   const [changed, setChanged] = useState(false)
   const [login, setLogin] = useState<'idle' | 'opening' | 'opened' | 'failed'>('idle')
 
-  const recheck = useCallback(async () => {
+  // Buttons ask for the full login probe; opening the page only needs the quick status check.
+  const recheck = useCallback(async (full = true) => {
     setChecking(true)
-    try { setEnv(await window.studio.env.check()) } finally { setChecking(false) }
+    try { setEnv(await window.studio.env.check(full)) } finally { setChecking(false) }
   }, [])
 
   useEffect(() => {
-    if (!initial) void recheck()
+    if (!initial) void recheck(false)
     void window.studio.settings.get().then((s) => setLibraryRoot(s.libraryRoot))
   }, [initial, recheck])
 
@@ -58,7 +59,7 @@ export function Onboarding({ initial, onFinish }: { initial?: EnvStatus; onFinis
     setInstalling(true); setInstallError(null)
     const r = await window.studio.env.ensureChromium()
     setInstalling(false)
-    if (r.ok) await recheck(); else setInstallError(r.reason)
+    if (r.ok) await recheck(false); else setInstallError(r.reason)
   }
   const pick = async () => {
     const r = await window.studio.settings.pickLibraryRoot()

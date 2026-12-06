@@ -26,7 +26,7 @@ test('first start without claude shows the setup instead of blocking silently', 
   test.skip(process.platform === 'win32', 'PATH/HOME isolation is POSIX-specific')
   const userData = await mkdtemp(join(tmpdir(), 'ds-e2e-'))
   const home = await mkdtemp(join(tmpdir(), 'ds-home-'))
-  const app = await launchApp(userData, { ...(process.env as Record<string, string>), PATH: '/nonexistent', HOME: home })
+  const app = await launchApp(userData, { ...(process.env as Record<string, string>), PATH: '/nonexistent', HOME: home, SHELL: '/nonexistent' })
   const win = await app.firstWindow()
   await expect(win.getByRole('heading', { name: /Einrichtung\.|Setup\./ })).toBeVisible()
   await expect(win.getByRole('button', { name: /Installationsseite öffnen|Open install page/ })).toBeVisible()

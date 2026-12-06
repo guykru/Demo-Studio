@@ -31,6 +31,7 @@ async function setup(m: DemoMeta | null = meta()) {
     present: vi.fn(),
     pump: vi.fn(),
     cancelRunning: vi.fn(),
+    removeWorkdirs: vi.fn(async () => undefined),
     openExternal: vi.fn(async () => undefined),
     pickDirectory: vi.fn(async () => '/picked/lib'),
     loginStatus: vi.fn(() => ({ state: 'logged_out' as const })),
@@ -255,4 +256,38 @@ describe('ipc validation', () => {
     expect(names).toContain('settings:get')
     expect(names).toContain('metrics:summary')
   })
+
+describe('env:check', () => {
+  it('asks for the quick check unless the renderer passes true', async () => {
+    const { deps, h } = await setup()
+    await h['env:check']()
+    expect(deps.checkEnv).toHaveBeenLastCalledWith(false)
+    await h['env:check']('yes')
+    expect(deps.checkEnv).toHaveBeenLastCalledWith(false)
+    await h['env:check'](true)
+    expect(deps.checkEnv).toHaveBeenLastCalledWith(true)
+  })
+})
+
+describe('jobs:clearFinished', () => {
+  const input = { source: { kind: 'url' as const, url: 'https://example.com/v' }, language: 'de', audience: 'kunde' as const }
+  it('clears the history, deletes the folders of removed jobs and keeps demo jobs for revise', async () => {
+    const { deps, h, queue } = await setup()
+    const failed = queue.add(input), done = queue.add(input), waiting = queue.add(input)
+    queue.update(failed.id, { state: 'failed' }); queue.update(done.id, { state: 'done', demoId: ID })
+    expect(await h['jobs:clearFinished']()).toEqual({ ok: true, removed: 2 })
+    expect(deps.removeWorkdirs).toHaveBeenCalledWith([failed.id])
+    expect((await h['jobs:list']() as { id: string }[]).map(j => j.id)).toEqual([waiting.id])
+    // revise still finds the job that built the demo (its folder and session)
+    const r = await h['library:revise'](ID, 'Bitte kürzen') as { ok: boolean; job: { workdirOf?: string } }
+    expect(r.ok).toBe(true)
+    expect(r.job.workdirOf).toBe(done.id)
+  })
+  it('still answers ok when deleting folders fails', async () => {
+    const { deps, h, queue } = await setup()
+    queue.update(queue.add(input).id, { state: 'failed' })
+    vi.mocked(deps.removeWorkdirs).mockRejectedValueOnce(new Error('EBUSY'))
+    expect(await h['jobs:clearFinished']()).toEqual({ ok: true, removed: 1 })
+  })
+})
 })

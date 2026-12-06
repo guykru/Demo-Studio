@@ -70,6 +70,13 @@ export function Queue({ jobs, uiLang, focusSignal }: { jobs: Job[]; uiLang: stri
         <div className="empty"><span>{t('queue.empty')}</span></div>
       ) : (
         <div className="joblist">
+          {ordered.some((j) => j.state !== 'waiting' && j.state !== 'running') && (
+            <div className="joblist-tools">
+              <button type="button" className="linkbtn" title={t('queue.clearHint')} onClick={() => { void window.studio.jobs.clearFinished() }}>
+                {t('queue.clear')}
+              </button>
+            </div>
+          )}
           {ordered.map((j) => (
             <JobCard key={j.id} job={j}
               onCancel={(id) => { void window.studio.jobs.cancel(id) }}

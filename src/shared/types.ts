@@ -37,6 +37,8 @@ export interface Job {
   stageTimes?: StageTimes
   /** Revise only: id of the job whose working directory the revise runs in (Claude Code keeps sessions per directory). */
   workdirOf?: string
+  /** Cleared from the history: kept on file (a later revise needs its folder and session) but no longer shown. */
+  archived?: boolean
 }
 
 /** Why the queue does not start the next job. `other` covers a pause without a known reason. */
@@ -84,7 +86,8 @@ export type Unsubscribe = () => void
 
 export interface StudioApi {
   env: {
-    check(): Promise<EnvStatus>
+    /** `full`: real login probe (explicit re-check). Default: the quick status check. */
+    check(full?: boolean): Promise<EnvStatus>
     ensureChromium(): Promise<Result>
     /** Current Claude Code login status as known by main. */
     status(): Promise<ClaudeStatus>
@@ -98,6 +101,8 @@ export interface StudioApi {
     add(input: JobInput): Promise<Result<{ job: Job }>>
     cancel(id: string): Promise<Result>
     retry(id: string): Promise<Result>
+    /** Clears the history: every job that is neither waiting nor running disappears from the list. Demos stay in the library. */
+    clearFinished(): Promise<Result<{ removed: number }>>
     onChanged(cb: (jobs: Job[]) => void): Unsubscribe
     onProgress(cb: (p: { id: string; stage: Stage; detail?: string }) => void): Unsubscribe
   }

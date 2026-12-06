@@ -115,4 +115,18 @@ describe('LibraryStore', () => {
     const m = await s.importFromWorkdir(await workdir(), j)
     expect((await s.get(m.id)).history[0].durationMs).toBe(0)
   })
+  it('list skips folders without a usable meta.json instead of failing', async () => {
+    const s = new LibraryStore(root)
+    const good = await s.importFromWorkdir(await workdir(), job())
+    const bad = '11111111-2222-3333-4444-555555555555'
+    await mkdir(join(root, bad)); await writeFile(join(root, bad, 'meta.json'), '{"id":"' + bad + '"}')
+    await mkdir(join(root, 'Notes')); await writeFile(join(root, 'Notes', 'meta.json'), '{"id":"Notes","title":"x","createdAt":"y"}')
+    expect((await s.list()).map(m => m.id)).toEqual([good.id])
+  })
+  it('does not trust the types in result.json', async () => {
+    const s = new LibraryStore(root)
+    const w = await workdir({ title: 42, vendor: null, chapters: '3', steps: -1, tests: { validator: true, walk: true, inconsistent: 0 } })
+    const meta = await s.importFromWorkdir(w, job())
+    expect(meta).toMatchObject({ title: 'Demo', vendor: '', chapters: 0, steps: 0 })
+  })
 })
