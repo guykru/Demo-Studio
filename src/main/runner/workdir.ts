@@ -125,7 +125,7 @@ export async function claudeLaunch(claude: string, rt: RuntimePaths, baseEnv: No
   } catch { /* not readable: spawn it as it is and let that fail with its own error */ }
   if (!/^#!.*\bnode\b/.test(head)) return { cmd: claude, pre: [], env: {} }
   const pk = Object.keys(baseEnv).find(k => k.toLowerCase() === 'path') ?? 'PATH'
-  for (const dir of (baseEnv[pk] ?? '').split(platform === 'win32' ? ';' : delimiter).filter(Boolean)) {
+  for (const dir of (baseEnv[pk] ?? '').split(platform === 'win32' ? ';' : ':').filter(Boolean)) {
     const node = join(dir, platform === 'win32' ? 'node.exe' : 'node')
     if (await exists(node)) return { cmd: node, pre: [claude], env: {} }
   }

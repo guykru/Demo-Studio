@@ -138,8 +138,10 @@ describe('claudeLaunch', () => {
   })
   it('starts a Node-script claude with the real node, not the guarded shim', async () => {
     const script = join(base, 'cli.js'); await writeFile(script, '#!/usr/bin/env node\nconsole.log(1)\n')
-    const dir = join(base, 'nodebin'); await mkdir(dir); await writeFile(join(dir, 'node'), '')
-    expect(await claudeLaunch(script, { claude: script, electron: '/e' }, { PATH: `/nowhere:${dir}` }, 'linux')).toEqual({ cmd: join(dir, 'node'), pre: [script], env: {} })
+    const win = process.platform === 'win32', node = win ? 'node.exe' : 'node'
+    const dir = join(base, 'nodebin'); await mkdir(dir); await writeFile(join(dir, node), '')
+    expect(await claudeLaunch(script, { claude: script, electron: '/e' }, { PATH: [join(base, 'nowhere'), dir].join(win ? ';' : ':') }, process.platform))
+      .toEqual({ cmd: join(dir, node), pre: [script], env: {} })
     expect(await claudeLaunch(script, { claude: script, electron: '/e' }, { PATH: '/nowhere' }, 'linux'))
       .toEqual({ cmd: '/e', pre: [script], env: { ELECTRON_RUN_AS_NODE: '1' } })
   })
