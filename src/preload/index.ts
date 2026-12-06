@@ -37,6 +37,7 @@ const api: StudioApi = {
   settings: { get: () => invoke('settings:get'), set: s => invoke('settings:set', s), pickLibraryRoot: () => invoke('settings:pickLibraryRoot') },
   files: { pathFor: file => webUtils.getPathForFile(file) },
   metrics: { summary: () => invoke('metrics:summary') },
+  update: { status: () => invoke('update:status'), check: () => invoke('update:check'), install: () => invoke('update:install'), onStatus: cb => subscribe('update:status', cb) },
   app: { onError: cb => subscribe('app:error', cb), openExternal: url => invoke('app:openExternal', url) },
 }
 

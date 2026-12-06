@@ -113,5 +113,17 @@
   "onb.login.signIn": "Bei Claude anmelden",
   "onb.login.signInAgain": "Neu anmelden",
   "onb.login.terminalHint": "Im Terminal öffnet sich Claude Code. Melde dich dort an und komm dann zurück – der Status aktualisiert sich automatisch.",
-  "onb.login.openFailed": "Das Terminal konnte nicht geöffnet werden. Öffne es selbst, gib `claude auth login` ein und melde dich an."
+  "onb.login.openFailed": "Das Terminal konnte nicht geöffnet werden. Öffne es selbst, gib `claude auth login` ein und melde dich an.",
+  "update.available": "Update auf",
+  "update.downloading": "Update lädt …",
+  "update.ready": "Update bereit",
+  "update.failed": "Update fehlgeschlagen – erneut versuchen",
+  "update.hint": "Lädt die neue Version herunter und öffnet das Installationsprogramm.",
+  "update.readyHint": "Die neue Version liegt im Ordner «Downloads» und ist geöffnet. Mac: Demo Studio beenden und die neue App in den Ordner «Programme» ziehen (ersetzen).",
+  "update.busy": "Gerade wird eine Demo gebaut. Bitte das Update danach starten.",
+  "update.version": "Version",
+  "update.check": "Nach Updates suchen",
+  "update.checking": "Suche nach Updates …",
+  "update.none": "Du hast die aktuelle Version.",
+  "update.checkFailed": "Die Update-Prüfung ist fehlgeschlagen (keine Verbindung zu GitHub)."
 }

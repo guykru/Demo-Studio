@@ -1,5 +1,5 @@
 import { isAbsolute, join } from 'node:path'
-import type { ClaudeStatus, DemoMeta, EnvStatus, Job, JobInput, Result, Settings } from '../shared/types'
+import type { ClaudeStatus, DemoMeta, EnvStatus, Job, JobInput, Result, Settings, UpdateStatus } from '../shared/types'
 import { UUID_RE } from './library/store'
 import { validateSource } from './queue/source'
 import type { JobQueue } from './queue/queue'
@@ -38,6 +38,8 @@ export interface IpcDeps {
   loginStatus(): ClaudeStatus
   /** Opens the OS terminal running Claude Code's own login. Takes no input from the renderer. */
   openLogin(): Promise<Result>
+  /** App update: status, check against the public releases, download and open the installer. */
+  update: { status(): UpdateStatus; check(): Promise<UpdateStatus>; install(): Promise<Result> }
 }
 
 export type Handler = (arg?: unknown, arg2?: unknown) => Promise<unknown>
@@ -196,6 +198,12 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
       return { ok: true, path }
     },
     'metrics:summary': async () => d.metrics.summary(),
+    // No arguments on purpose: what is downloaded is decided in main from the release list alone.
+    'update:status': async () => d.update.status(),
+    'update:check': async () => d.update.check(),
+    'update:install': async () => {
+      try { return await d.update.install() } catch (e) { console.error('update', e); return fail('download_failed') }
+    },
   }
 }
 

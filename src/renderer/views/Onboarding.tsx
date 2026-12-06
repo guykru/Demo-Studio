@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { EnvStatus } from '../../shared/types'
+import type { EnvStatus, UpdateStatus } from '../../shared/types'
 import { PillButton } from '../components/PillButton'
 import { useT } from '../i18n'
 
@@ -48,6 +48,17 @@ export function Onboarding({ initial, onFinish }: { initial?: EnvStatus; onFinis
     if (loggedIn === null) return
     setEnv((e) => (e && e.claude.path ? { ...e, claude: { ...e.claude, loggedIn } } : e))
   }), [])
+
+  // App version and a manual update check (the top bar shows the update button when one is found).
+  const [update, setUpdate] = useState<UpdateStatus | null>(null)
+  useEffect(() => {
+    void window.studio.update?.status().then(setUpdate).catch(() => {})
+    return window.studio.update?.onStatus(setUpdate)
+  }, [])
+  const updateText = !update ? '' : update.state === 'checking' ? t('update.checking')
+    : update.state === 'none' ? t('update.none')
+    : update.state === 'error' && update.error === 'check_failed' ? t('update.checkFailed')
+    : update.latest && update.state !== 'idle' ? `${t('update.available')} ${update.latest}` : ''
 
   const openLogin = async () => {
     setLogin('opening')
@@ -131,6 +142,15 @@ export function Onboarding({ initial, onFinish }: { initial?: EnvStatus; onFinis
           {changed && <p className="onb-hint">{t('onb.library.restart')}</p>}
         </Step>
       </div>
+      {update && (
+        <p className="onb-version" data-testid="app-version">
+          {t('update.version')} {update.current}
+          {updateText && <> · <span role="status">{updateText}</span></>}
+          {' · '}
+          <button type="button" className="linkbtn" disabled={update.state === 'checking' || update.state === 'downloading'}
+            onClick={() => { void window.studio.update?.check() }}>{t('update.check')}</button>
+        </p>
+      )}
       <div className="onb-footer">
         <PillButton large disabled={!ready} onClick={onFinish}>{t('onb.next')}</PillButton>
       </div>

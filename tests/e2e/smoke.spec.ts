@@ -11,7 +11,7 @@ test('app starts and shows library hero, window.studio exposed', async () => {
   const win = await app.firstWindow()
   await expect(win.getByRole('heading', { name: /Deine Demos\.|Your demos\./ })).toBeVisible()
   const keys = await win.evaluate(() => Object.keys(window.studio).sort())
-  expect(keys).toEqual(['app', 'env', 'files', 'jobs', 'library', 'metrics', 'queue', 'settings'])
+  expect(keys).toEqual(['app', 'env', 'files', 'jobs', 'library', 'metrics', 'queue', 'settings', 'update'])
   expect(await win.evaluate(() => window.studio.jobs.list())).toEqual([])
   expect(await win.evaluate(() => window.studio.queue.state())).toEqual({ paused: false, reason: null })
   expect(await win.evaluate(() => window.studio.settings.get().then(s => Object.keys(s).sort()))).toEqual(['language', 'libraryRoot'])

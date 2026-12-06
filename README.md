@@ -65,6 +65,14 @@ Ganz ohne Warnung startet eine Mac-App nur, wenn sie mit einem Apple-Entwicklerk
 
 Die ausführliche Anleitung mit Hilfe bei Problemen steht in [docs/INSTALL.de.md](docs/INSTALL.de.md).
 
+## Updates
+Die App prüft kurz nach dem Start, ob auf GitHub eine neuere Version veröffentlicht ist. Dann erscheint oben rechts der Knopf **Update auf x.y.z**. Ein Klick lädt das passende Installationsprogramm in den Ordner «Downloads», prüft es und öffnet es:
+
+- **Windows:** Das Setup startet, Demo Studio schliesst sich und wird ersetzt.
+- **macOS:** Das Disk-Image öffnet sich. Demo Studio beenden und die neue App in den Ordner **Programme** ziehen (ersetzen). Beim ersten Start der neuen Version ist die Freigabe unter «Datenschutz & Sicherheit» einmal zu wiederholen.
+
+Unter «Einrichtung» steht die installierte Version, dort lässt sich die Prüfung auch von Hand starten. Während ein Bau läuft, startet kein Update. Bibliothek, Einstellungen und Warteschlange bleiben erhalten.
+
 ## Regeln, die immer gelten
 - Alle Daten in den Demos sind fiktiv.
 - Fakten stammen nur aus offiziellen Herstellerquellen.
@@ -82,6 +90,6 @@ npx playwright test  # E2E-Tests (Electron)
 npm run dist:mac     # Pakete bauen (macOS); dist:win für Windows
 ```
 
-Technik: Electron, React und TypeScript. Der Skill wird beim Build aus dem privaten Repository `guykru/demo-from-video` eingepackt, zur Laufzeit greift die App nie auf GitHub zu.
+Technik: Electron, React und TypeScript. Der Skill wird beim Build aus dem privaten Repository `guykru/demo-from-video` eingepackt. Zur Laufzeit liest die App von GitHub nur die öffentliche Release-Liste dieses Repositorys, um Updates zu finden.
 
-Die Release-Pakete baut GitHub Actions bei einem Tag `v*` und hängt sie an das GitHub-Release dieses Tags. Dafür braucht das Repository das Secret `SKILL_DEPLOY_KEY`.
+Die Release-Pakete baut GitHub Actions bei einem Tag `v*` und hängt sie an das GitHub-Release dieses Tags. Vor einem neuen Tag die `version` in `package.json` erhöhen: Der Update-Knopf vergleicht sie mit dem neuesten Release. Dafür braucht das Repository das Secret `SKILL_DEPLOY_KEY`.
