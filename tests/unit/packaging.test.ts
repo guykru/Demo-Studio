@@ -19,6 +19,17 @@ describe('electron-builder config', () => {
   })
 })
 
+describe('app icon', () => {
+  it('is configured for both platforms and the files exist', () => {
+    expect(yml).toMatch(/^  icon: build\/icon\.icns$/m)
+    expect(yml).toMatch(/^  icon: build\/icon\.ico$/m)
+    // Editing the executable must stay on, or the Windows .exe keeps Electron's icon.
+    expect(yml).not.toMatch(/signAndEditExecutable:\s*false/)
+    expect(readFileSync(join(root, 'build/icon.icns')).subarray(0, 4).toString()).toBe('icns')
+    expect([...readFileSync(join(root, 'build/icon.ico')).subarray(0, 4)]).toEqual([0, 0, 1, 0])
+  })
+})
+
 describe('after-pack hook', () => {
   const { adhocSign } = require(join(root, 'scripts/after-pack.cjs')) as {
     adhocSign(ctx: unknown, exec: (cmd: string, args: string[]) => void): void

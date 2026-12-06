@@ -21,6 +21,7 @@ asarUnpack:
 # scripts/after-pack.cjs ad-hoc signs the .app so Apple Silicon does not report it as damaged.
 afterPack: ./scripts/after-pack.cjs
 mac:
+  icon: build/icon.icns
   identity: null
   notarize: false
   target:
@@ -36,5 +37,6 @@ win:
   target:
     - target: nsis
       arch: [x64]
-  signAndEditExecutable: false
+  # No certificate: nothing is signed. The executable is still edited, so it carries the icon and version.
+  icon: build/icon.ico
   artifactName: "${productName} Setup ${version}.${ext}"
