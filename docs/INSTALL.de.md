@@ -23,20 +23,28 @@ Welchen Chip Ihr Mac hat, zeigt das Apple-Menü unter "Über diesen Mac".
 
 ## macOS
 
+Die App ist nicht von Apple signiert. macOS blockiert deshalb den ersten Start, und Sie geben die App einmalig in den Systemeinstellungen frei. Ein Terminal-Befehl ist dafür nicht nötig.
+
 1. Die `.dmg`-Datei öffnen und **Demo Studio** in den Ordner **Programme** ziehen.
-2. Beim ersten Start **nicht** doppelklicken: Im Ordner Programme mit **Rechtsklick auf Demo Studio** das Menü öffnen und **Öffnen** wählen. Im Dialog nochmals **Öffnen** bestätigen.
-3. Neuere macOS-Versionen zeigen bei Rechtsklick → Öffnen keine Schaltfläche mehr. Dann so vorgehen:
-   1. Demo Studio einmal normal starten. Die Meldung mit **Fertig** schliessen.
-   2. **Systemeinstellungen → Datenschutz & Sicherheit** öffnen und nach unten scrollen.
-   3. Beim Hinweis zu "Demo Studio" auf **Trotzdem öffnen** klicken und mit Ihrem Mac-Passwort bestätigen.
-4. Ab dem zweiten Start öffnet sich die App ganz normal.
-5. Meldet macOS **"Demo Studio" ist beschädigt und kann nicht geöffnet werden** und bietet in Datenschutz & Sicherheit kein **Trotzdem öffnen** an, das Download-Kennzeichen entfernen. Dazu das Programm **Terminal** öffnen, diese Zeile einfügen und mit Enter bestätigen:
+2. Demo Studio per Doppelklick starten. macOS meldet, dass die App nicht geöffnet werden kann. Die Meldung mit **Fertig** schliessen.
+3. **Systemeinstellungen → Datenschutz & Sicherheit** öffnen und nach unten zum Abschnitt "Sicherheit" scrollen.
+4. Beim Hinweis zu "Demo Studio" auf **Dennoch öffnen** klicken und mit Ihrem Mac-Passwort oder Touch ID bestätigen.
+5. Im folgenden Dialog nochmals **Dennoch öffnen** wählen.
+6. Ab dem zweiten Start öffnet sich die App ganz normal. Nach einem Update auf eine neue Version sind die Schritte einmal zu wiederholen.
 
-   ```
-   xattr -cr "/Applications/Demo Studio.app"
-   ```
+Auf macOS 14 und älter geht es auch kürzer: im Ordner Programme mit **Rechtsklick auf Demo Studio** das Menü öffnen, **Öffnen** wählen und im Dialog nochmals **Öffnen** bestätigen.
 
-   Danach Demo Studio normal starten.
+Ganz ohne Warnung startet eine Mac-App nur, wenn sie mit einem Apple-Entwicklerkonto signiert und von Apple notarisiert ist. Das ist für eine spätere Version vorgesehen.
+
+### Nur im Ausnahmefall: "Demo Studio ist beschädigt"
+
+Meldet macOS **"Demo Studio" ist beschädigt und kann nicht geöffnet werden** und bietet in Datenschutz & Sicherheit kein **Dennoch öffnen** an, hilft nur das Entfernen des Download-Kennzeichens. Dazu das Programm **Terminal** öffnen, diese Zeile einfügen und mit Enter bestätigen:
+
+```
+xattr -cr "/Applications/Demo Studio.app"
+```
+
+Danach Demo Studio normal starten.
 
 ## Windows
 
@@ -57,6 +65,6 @@ Sind alle Schritte grün, zeigt die App die Bibliothek und Sie können den erste
 
 ## Probleme
 
-- Die App öffnet sich nicht (macOS): Schritt 3 oben (Datenschutz & Sicherheit) durchgehen.
-- "Demo Studio ist beschädigt" (macOS): Schritt 5 oben (`xattr -cr "/Applications/Demo Studio.app"` im Terminal).
+- Die App öffnet sich nicht (macOS): die Schritte 3 bis 5 oben (Datenschutz & Sicherheit, **Dennoch öffnen**) durchgehen.
+- "Demo Studio ist beschädigt" (macOS): Abschnitt "Nur im Ausnahmefall" oben.
 - Einrichtung bleibt bei Claude Code hängen: Terminal öffnen, `claude --version` ausführen. Kommt eine Fehlermeldung, Claude Code neu installieren.
