@@ -21,6 +21,7 @@ const api: StudioApi = {
     add: input => invoke('jobs:add', input),
     cancel: id => invoke('jobs:cancel', id),
     retry: id => invoke('jobs:retry', id),
+    clearFinished: () => invoke('jobs:clearFinished'),
     onChanged: cb => subscribe('jobs:changed', cb),
     onProgress: cb => subscribe('jobs:progress', cb),
   },

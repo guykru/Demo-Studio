@@ -93,6 +93,28 @@ export class JobQueue extends EventEmitter {
 
   list(): Job[] { return this.jobs.map(j => ({ ...j })) }
 
+  /** The jobs the user sees: everything not cleared from the history. */
+  visible(): Job[] { return this.list().filter(j => !j.archived) }
+
+  /**
+   * Clears the history: every job that is neither waiting nor running goes away. Jobs that produced a demo
+   * are only hidden, because a later revise resumes in their folder. Returns the jobs that were removed
+   * for good and own a folder nobody else needs (the caller deletes those folders).
+   */
+  clearFinished(): { cleared: number; removed: Job[] } {
+    const gone = this.jobs.filter(j => !j.archived && !CANCELLABLE.has(j.state))
+    if (!gone.length) return { cleared: 0, removed: [] }
+    const removed: Job[] = []
+    for (const j of gone) {
+      if (j.state === 'done' && j.demoId) j.archived = true
+      else removed.push({ ...j })
+    }
+    const drop = new Set(removed.map(j => j.id))
+    this.jobs = this.jobs.filter(j => !drop.has(j.id))
+    this.changed()
+    return { cleared: gone.length, removed: removed.filter(j => !j.workdirOf) }
+  }
+
   private find(id: string): Job | undefined { return this.jobs.find(j => j.id === id) }
 
   private changed(): void {

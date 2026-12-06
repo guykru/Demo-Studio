@@ -28,6 +28,8 @@ export interface IpcDeps {
   pump(): void
   /** Cancel the job currently executing in the runner (kills the claude process). */
   cancelRunning(): void
+  /** Deletes the working folders of jobs that were removed from the history (best effort). */
+  removeWorkdirs(jobIds: string[]): Promise<void>
   /** Folder picker (openDirectory + createDirectory). Resolves to an absolute path, or undefined when cancelled. */
   pickDirectory(): Promise<string | undefined>
   /** Open a URL in the system browser. Only called with validated http(s) URLs. */
@@ -90,7 +92,7 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
     'env:ensureChromium': async () => {
       try { await d.ensureChromium(); return { ok: true } } catch (e) { return fail(e instanceof Error ? e.message : 'chromium_install_failed') }
     },
-    'jobs:list': async () => d.queue.list(),
+    'jobs:list': async () => d.queue.visible(),
     'jobs:add': async (raw) => {
       const v = validateInput(raw)
       if (!v.ok) return v
@@ -113,6 +115,11 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
       }
       d.pump()
       return { ok: true }
+    },
+    'jobs:clearFinished': async () => {
+      const { cleared, removed } = d.queue.clearFinished()
+      try { await d.removeWorkdirs(removed.map(j => j.id).filter(id => UUID_RE.test(id))) } catch (e) { console.error('removeWorkdirs', e) }
+      return { ok: true, removed: cleared }
     },
     'queue:state': async () => d.queue.pauseState(),
     'library:list': async () => d.library.list(),

@@ -130,4 +130,21 @@ describe('JobQueue', () => {
     const q2 = new JobQueue(file); await q2.load()
     expect(q2.list()).toEqual([])
   })
+  it('clearFinished removes ended jobs, hides jobs that made a demo and keeps waiting and running ones', async () => {
+    const q = new JobQueue(await file())
+    const [w, r, f, d, c, rev] = [1, 2, 3, 4, 5, 6].map(() => q.add(input))
+    q.update(r.id, { state: 'running' }); q.update(f.id, { state: 'failed' })
+    q.update(d.id, { state: 'done', demoId: 'demo-1' }); q.update(c.id, { state: 'cancelled' })
+    q.update(rev.id, { state: 'failed', workdirOf: d.id })
+    const res = q.clearFinished()
+    expect(res.cleared).toBe(4)
+    expect(res.removed.map(j => j.id).sort()).toEqual([f.id, c.id].sort()) // not the revise job: its folder belongs to the demo's job
+    expect(q.visible().map(j => j.id)).toEqual([w.id, r.id])
+    expect(q.list().find(j => j.id === d.id)).toMatchObject({ archived: true, demoId: 'demo-1' })
+    expect(q.list().some(j => j.id === rev.id)).toBe(false)
+    expect(q.clearFinished()).toEqual({ cleared: 0, removed: [] })
+    await q.flush()
+    const q2 = new JobQueue((q as unknown as { file: string }).file); await q2.load()
+    expect(q2.visible().length).toBe(2) // running became interrupted on load, still visible
+  })
 })

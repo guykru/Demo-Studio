@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
@@ -194,7 +194,7 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
       return r === false ? 'login' : r === 'missing' ? 'no_claude' : null
     },
   })
-  queue.on('changed', () => send('jobs:changed', queue.list()))
+  queue.on('changed', () => send('jobs:changed', queue.visible()))
   queue.on('paused', (s: unknown) => send('queue:state', s))
   runner.on('finished', (_id: string, state: string) => { if (state === 'needs_login') monitor.markAuthFailed() })
   monitor.on('status', (st: unknown) => {
@@ -266,6 +266,9 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
     present: presentDemo,
     pump,
     cancelRunning: () => runner.cancel(),
+    removeWorkdirs: async ids => {
+      await Promise.all(ids.map(id => rm(join(jobsRoot(userData), id), { recursive: true, force: true, maxRetries: 3 }).catch(e => console.error('rm workdir', e))))
+    },
   })
   return { runner, queue }
 }

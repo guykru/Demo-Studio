@@ -32,6 +32,8 @@
   "queue.empty": "The queue is empty.",
   "queue.elapsed": "Elapsed",
   "queue.cancel": "Cancel",
+  "queue.clear": "Clear history",
+  "queue.clearHint": "Removes all finished jobs from the list. Finished demos stay in the library.",
   "queue.retry": "Try again",
   "queue.stages": "Progress",
   "queue.stageTime": "Time in this stage",
