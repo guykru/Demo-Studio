@@ -23,7 +23,8 @@ export interface IpcDeps {
   /** Resolves to the chosen path, or undefined when the user cancelled. */
   showSaveDialog(defaultName: string): Promise<string | undefined>
   openPath(path: string): Promise<string>
-  present(htmlPath: string): void
+  /** Opens the demo with this id (validated) in the presentation window. */
+  present(demoId: string): void
   /** Start the next waiting job if the queue is not paused. Must NOT clear a needs_login/paused_limit pause (checkEnv does that). */
   pump(): void
   /** Cancel the job currently executing in the runner (kills the claude process). */
@@ -142,7 +143,7 @@ export function createHandlers(d: IpcDeps): Record<string, Handler> {
     'library:present': async (x) => {
       const r = await withDemo(x)
       if (!r.ok) return r
-      d.present(join(d.libraryRoot(), r.id, 'demo.html'))
+      d.present(r.id)
       return { ok: true }
     },
     'library:openFolder': async (x) => {

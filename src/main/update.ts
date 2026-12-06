@@ -138,7 +138,8 @@ export class Updater extends EventEmitter {
         await new Promise<void>((res2, rej) => { out.once('error', rej); out.end(() => res2()) })
       }
       if (asset.size && got !== asset.size) throw new Error('size_mismatch')
-      if (asset.sha256 && hash.digest('hex') !== asset.sha256) throw new Error('checksum_mismatch')
+      // The installers are not signed: GitHub's SHA-256 of the asset is the only integrity check, so it is required.
+      if (!asset.sha256 || hash.digest('hex') !== asset.sha256) throw new Error('checksum_mismatch')
       await rm(target, { force: true })
       await rename(part, target)
       if ((await stat(target)).size !== got) throw new Error('size_mismatch')

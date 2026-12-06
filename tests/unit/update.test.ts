@@ -105,6 +105,15 @@ describe('Updater', () => {
     expect(await short.install()).toEqual({ ok: false, reason: 'download_failed' })
     expect(await readdir(dir)).toEqual([])
   })
+  it('refuses an installer that GitHub lists without a checksum', async () => {
+    const rel = release() as { assets: Array<{ digest?: string }> }
+    for (const a of rel.assets) delete a.digest
+    const u = mk({ fetch: fetchFor(rel, body) }); await u.check()
+    expect(await u.install()).toEqual({ ok: false, reason: 'download_failed' })
+    expect(u.status).toMatchObject({ state: 'error', error: 'verify_failed' })
+    expect(deps.open).not.toHaveBeenCalled()
+    expect(await readdir(dir)).toEqual([])
+  })
   it('does not update while a demo is being built', async () => {
     const u = mk({ isBusy: () => true }); await u.check()
     expect(await u.install()).toEqual({ ok: false, reason: 'busy' })

@@ -242,10 +242,10 @@ describe('ipc validation', () => {
     ;(deps.showSaveDialog as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined)
     expect(await h['library:exportHtml'](ID)).toEqual({ ok: true })
   })
-  it('present passes demo.html path; openFolder the folder', async () => {
+  it('present passes the demo id; openFolder the folder', async () => {
     const { h, deps } = await setup()
     await h['library:present'](ID)
-    expect(deps.present).toHaveBeenCalledWith(join('/lib', ID, 'demo.html'))
+    expect(deps.present).toHaveBeenCalledWith(ID)
     await h['library:openFolder'](ID)
     expect(deps.openPath).toHaveBeenCalledWith(join('/lib', ID))
   })

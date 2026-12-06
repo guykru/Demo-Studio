@@ -29,7 +29,14 @@ test('card click opens detail', async () => {
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
   // the custom protocol serves the demo, and nothing else
   await expect(win.frameLocator('iframe').locator('#hi')).toHaveText('Hallo Demo')
-  const status = await win.evaluate(async (u) => (await fetch(u)).status, `ds-demo://${id}/meta.json`)
+  const status = await app.evaluate(async ({ net }, u) => (await net.fetch(u)).status, `ds-demo://${id}/meta.json`)
   expect(status).toBe(404)
+  // presenting loads the demo through the same protocol (never as a file:// page) and keeps it there
+  const [show] = await Promise.all([app.waitForEvent('window'), win.getByRole('button', { name: 'Präsentieren' }).click()])
+  await expect(show.locator('#hi')).toHaveText('Hallo Demo')
+  expect(show.url()).toBe(`ds-demo://${id}/demo.html`)
+  await show.evaluate(() => { location.href = 'file:///etc/hosts' }).catch(() => undefined)
+  await show.waitForTimeout(300)
+  expect(show.url()).toBe(`ds-demo://${id}/demo.html`)
   await app.close()
 })
