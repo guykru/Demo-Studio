@@ -13,11 +13,11 @@ Danach ist keine weitere Anmeldung nötig. Demo Studio selbst fragt nie nach Zug
 
 ## Herunterladen
 
-Die Installationsdateien liegen im Release des Teams (GitHub, privates Repository):
+Die Installationsdateien liegen auf GitHub unter [Neueste Version](https://github.com/guykru/Demo-Studio/releases/latest), dort im Abschnitt **Assets**:
 
-- macOS mit Apple-Chip (M1 und neuer): `Demo Studio-<Version>-arm64.dmg`
-- macOS mit Intel-Prozessor: `Demo Studio-<Version>-x64.dmg`
-- Windows: `Demo Studio Setup <Version>.exe`
+- macOS mit Apple-Chip (M1 und neuer): `Demo.Studio-<Version>-arm64.dmg`
+- macOS mit Intel-Prozessor: `Demo.Studio-<Version>-x64.dmg`
+- Windows: `Demo.Studio.Setup.<Version>.exe`
 
 Welchen Chip Ihr Mac hat, zeigt das Apple-Menü unter "Über diesen Mac".
 
@@ -48,7 +48,7 @@ Danach Demo Studio normal starten.
 
 ## Windows
 
-1. `Demo Studio Setup <Version>.exe` ausführen.
+1. `Demo.Studio.Setup.<Version>.exe` ausführen.
 2. Erscheint die blaue Meldung "Der Computer wurde durch Windows geschützt" (SmartScreen), auf **Weitere Informationen** klicken und dann auf **Trotzdem ausführen**.
 3. Dem Installationsassistenten folgen. Demo Studio startet anschliessend und erscheint im Startmenü.
 
