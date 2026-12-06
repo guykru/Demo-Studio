@@ -1,0 +1,76 @@
+name: Release
+# The release button: Actions > Release > "Run workflow". It sets the version, creates the tag and the GitHub
+# release, and starts the package build (CI), which attaches the installers to that release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Neue Version, z. B. 0.1.2. Leer lassen = Version aus package.json veröffentlichen.'
+        required: false
+        default: ''
+permissions:
+  contents: write   # version commit, tag, release
+  actions: write    # start the package build
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only from main
+        if: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::Den Release-Ablauf bitte auf dem Branch main starten (gewählt: $GITHUB_REF_NAME)."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Decide the version
+        id: v
+        env:
+          INPUT: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CURRENT=$(node -p "require('./package.json').version")
+          VERSION="${INPUT#v}"
+          VERSION="${VERSION// /}"
+          [ -z "$VERSION" ] && VERSION="$CURRENT"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::\"$VERSION\" ist keine Version der Form 1.2.3."; exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::Die Version $VERSION ist schon veröffentlicht (Tag v$VERSION existiert). Bitte eine höhere Version eingeben."; exit 1
+          fi
+          # Must be newer than every published release, or the app's update button would never offer it.
+          LATEST=$(git tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1)
+          if [ -n "$LATEST" ] && [ "$(printf '%s\n%s\n' "$LATEST" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
+            echo "::error::Die Version $VERSION ist älter als die neueste veröffentlichte ($LATEST)."; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+      - name: Write the version into package.json
+        if: ${{ steps.v.outputs.version != steps.v.outputs.current }}
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          npm version "$VERSION" --no-git-tag-version
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: version $VERSION"
+          git push origin HEAD:main
+      - name: Create tag and release
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" --target "$(git rev-parse HEAD)" --title "Demo Studio v$VERSION" --generate-notes
+      - name: Start the package build for the tag
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        # A tag created by a workflow does not start other workflows by itself, a manual dispatch does.
+        run: |
+          gh workflow run ci.yml --ref "v$VERSION"
+          echo "Release v$VERSION angelegt. Der Paketbau läuft unter Actions > CI und hängt die drei Pakete an das Release." >> "$GITHUB_STEP_SUMMARY"
