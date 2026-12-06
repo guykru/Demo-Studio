@@ -16,6 +16,7 @@ import { gracefulQuit, wireQueue } from './orchestrator'
 import { defaultLibraryRoot, jobsFile, jobsRoot } from './paths'
 import { JobQueue } from './queue/queue'
 import { ClaudeRunner } from './runner/runner'
+import { toolsDir } from './runner/workdir'
 import { defaultLanguage, SettingsStore } from './settings'
 import { Updater } from './update'
 import type { RuntimePaths } from './runner/runtime-types'
@@ -292,7 +293,8 @@ async function bootstrap(): Promise<{ runner: ClaudeRunner; queue: JobQueue }> {
     pump,
     cancelRunning: () => runner.cancel(),
     removeWorkdirs: async ids => {
-      await Promise.all(ids.map(id => rm(join(jobsRoot(userData), id), { recursive: true, force: true, maxRetries: 3 }).catch(e => console.error('rm workdir', e))))
+      await Promise.all(ids.flatMap(id => [join(jobsRoot(userData), id), toolsDir(join(jobsRoot(userData), id))])
+        .map(dir => rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(e => console.error('rm workdir', e))))
     },
   })
   return { runner, queue }

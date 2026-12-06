@@ -66,7 +66,7 @@ describe('ClaudeRunner', () => {
     expect(rec.cwd).toContain('Jürg Müller')
     expect(rec.args[0]).toBe('-p'); expect(rec.env.DEMO_STUDIO).toBe('1')
     const pathKey = Object.keys(rec.env).find(k => k.toLowerCase() === 'path')! // "Path" on Windows
-    expect(rec.env[pathKey].startsWith(join(jobsRoot, job.id, 'bin'))).toBe(true)
+    expect(rec.env[pathKey].startsWith(join(base, 'Jürg Müller', 'job-tools', job.id))).toBe(true)
   })
   it('records start and end per stage on the job and in the demo history, closed at the end', async () => {
     clear(); withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_WRITE_OUTPUT: '1', FAKE_STATUS_DELAY_MS: '300',

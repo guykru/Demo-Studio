@@ -3,7 +3,7 @@ import { mkdtemp, readFile, stat, writeFile, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildClaudeArgs, ALLOWED } from '../../src/main/runner/args'
-import { prepareWorkdir, buildEnv } from '../../src/main/runner/workdir'
+import { prepareWorkdir, buildEnv, toolsDir } from '../../src/main/runner/workdir'
 import type { Job } from '../../src/shared/types'
 
 const D1 = '11111111-1111-4111-8111-111111111111'
@@ -37,8 +37,12 @@ describe('buildClaudeArgs', () => {
     const tools = ALLOWED.split(',')
     expect(tools).toContain('Agent')
     expect(tools).toContain('Task')
-    for (const t of ['Read', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'Bash(node *)']) expect(tools).toContain(t)
+    for (const t of ['WebFetch', 'WebSearch', 'Bash(node *)']) expect(tools).toContain(t)
     expect(tools.some(t => t === 'Bash' || t === 'Bash(*)')).toBe(false)
+  })
+  it('does not pre-approve the file tools by bare name (that would open every file on disk)', () => {
+    const tools = ALLOWED.split(',')
+    for (const t of ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'NotebookEdit']) expect(tools).not.toContain(t)
   })
   it('passes --permission-prompts none only when the installed claude supports it', () => {
     const a = buildClaudeArgs(job(), { permissionPrompts: true })
@@ -73,15 +77,25 @@ describe('workdir', () => {
     const wd = await prepareWorkdir(j, skill, jobsRoot, rt, lib, 'linux')
     expect(wd).toBe(join(jobsRoot, 'j1'))
     expect(await readFile(join(wd, '.claude/skills/demo-from-video/scripts/a.mjs'), 'utf8')).toBe('a')
-    expect(JSON.parse(await readFile(join(wd, '.claude/settings.json'), 'utf8'))).toEqual({ permissions: { denyInsteadOfPrompting: true } })
+    const settings = JSON.parse(await readFile(join(wd, '.claude/settings.json'), 'utf8'))
+    expect(settings.permissions).toMatchObject({ denyInsteadOfPrompting: true, blockReadsOutsideWorkingDirectories: true })
+    expect(settings.permissions.deny).toContain('Read(~/.ssh/**)')
     expect(await readFile(join(wd, 'input/Mein Video.mp4'), 'utf8')).toBe('vid')
     expect(await readFile(join(wd, 'output/demo.html'), 'utf8')).toBe('H')
     expect(await readFile(join(wd, 'output/report.md'), 'utf8')).toBe('R')
     expect((await stat(join(wd, 'working'))).isDirectory()).toBe(true)
-    expect(await readFile(join(wd, 'bin/node'), 'utf8')).toBe('#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "/opt/El ectron/electron" "$@"')
-    expect(await readFile(join(wd, 'bin/python3'), 'utf8')).toContain('exec "/usr/bin/python3" "$@"')
-    expect(await readFile(join(wd, 'bin/python'), 'utf8')).toContain('exec "/usr/bin/python3" "$@"')
-    expect(await readFile(join(wd, 'bin/ffmpeg'), 'utf8')).toContain('exec "/usr/bin/ffmpeg" "$@"')
+    // the shims live beside the job folders (the build cannot overwrite them) and all go through the guard
+    const tools = toolsDir(wd), guard = join(base, 'Jürg Müller', 'job-tools', 'guard.cjs'), cfg = join(tools, 'guard.json')
+    expect(tools).toBe(join(base, 'Jürg Müller', 'job-tools', 'j1'))
+    await expect(stat(join(wd, 'bin'))).rejects.toThrow()
+    expect(await readFile(join(tools, 'node'), 'utf8')).toBe(`#!/bin/sh\nNODE_OPTIONS= ELECTRON_RUN_AS_NODE=1 exec "/opt/El ectron/electron" "${guard}" "${cfg}" node -- "$@"`)
+    expect(await readFile(join(tools, 'python3'), 'utf8')).toContain(`"${cfg}" python -- "$@"`)
+    expect(await readFile(join(tools, 'python'), 'utf8')).toContain(`"${cfg}" python -- "$@"`)
+    expect(await readFile(join(tools, 'ffmpeg'), 'utf8')).toContain(`"${cfg}" ffmpeg -- "$@"`)
+    expect(await readFile(join(tools, 'cp'), 'utf8')).toContain(`"${cfg}" cp -- "$@"`)
+    expect(await readFile(join(tools, 'mkdir'), 'utf8')).toContain(`"${cfg}" mkdir -- "$@"`)
+    expect(JSON.parse(await readFile(cfg, 'utf8'))).toEqual({ workdir: wd, skill, node: '/opt/El ectron/electron', python: '/usr/bin/python3', ffmpeg: '/usr/bin/ffmpeg' })
+    expect(await readFile(guard, 'utf8')).toContain('Demo Studio build guard')
   })
   it('a revise still works when the original video file and the report are gone', async () => {
     const base = await mkdtemp(join(tmpdir(), 'wd-'))
@@ -104,25 +118,28 @@ describe('workdir', () => {
     const base = await mkdtemp(join(tmpdir(), 'wd-'))
     const skill = join(base, 'skill'); await mkdir(skill); await writeFile(join(skill, 'SKILL.md'), 's')
     const wd = await prepareWorkdir(job(), skill, join(base, 'jobs'), { claude: 'c', electron: '/e', python: '/p', ffmpeg: '/f' }, undefined, 'linux')
-    for (const n of ['node', 'python', 'python3', 'ffmpeg']) expect((await stat(join(wd, 'bin', n))).mode & 0o777).toBe(0o755)
+    for (const n of ['node', 'python', 'python3', 'ffmpeg', 'cp', 'mkdir']) expect((await stat(join(toolsDir(wd), n))).mode & 0o777).toBe(0o555)
+    expect((await stat(join(toolsDir(wd), 'guard.json'))).mode & 0o222).toBe(0)
   })
   it('skips python/ffmpeg shims when not configured and writes .cmd on win32', async () => {
     const base = await mkdtemp(join(tmpdir(), 'wd-'))
     const skill = join(base, 'skill'); await mkdir(skill); await writeFile(join(skill, 'SKILL.md'), 's')
     const wd = await prepareWorkdir(job(), skill, join(base, 'jobs'), { claude: 'c', electron: 'C:\\E\\app.exe' }, undefined, 'linux')
-    await expect(stat(join(wd, 'bin/python'))).rejects.toThrow()
-    await expect(stat(join(wd, 'bin/ffmpeg'))).rejects.toThrow()
+    await expect(stat(join(toolsDir(wd), 'python'))).rejects.toThrow()
+    await expect(stat(join(toolsDir(wd), 'ffmpeg'))).rejects.toThrow()
     const wd2 = await prepareWorkdir(job({ id: 'j2' }), skill, join(base, 'jobs'),
       { claude: 'c', electron: 'C:\\E\\app.exe', python: 'C:\\P\\python.exe', ffmpeg: 'C:\\F\\ffmpeg.exe' }, undefined, 'win32')
-    expect(await readFile(join(wd2, 'bin/node.cmd'), 'utf8')).toBe('@set ELECTRON_RUN_AS_NODE=1& "C:\\E\\app.exe" %*\r\n')
-    expect(await readFile(join(wd2, 'bin/python.cmd'), 'utf8')).toContain('"C:\\P\\python.exe" %*')
-    expect(await readFile(join(wd2, 'bin/python3.cmd'), 'utf8')).toContain('"C:\\P\\python.exe" %*')
-    expect(await readFile(join(wd2, 'bin/ffmpeg.cmd'), 'utf8')).toContain('"C:\\F\\ffmpeg.exe" %*')
+    const t2 = toolsDir(wd2), g2 = join(base, 'job-tools', 'guard.cjs'), c2 = join(t2, 'guard.json')
+    expect(await readFile(join(t2, 'node.cmd'), 'utf8')).toBe(`@set NODE_OPTIONS=&set ELECTRON_RUN_AS_NODE=1& "C:\\E\\app.exe" "${g2}" "${c2}" node -- %*\r\n`)
+    expect(await readFile(join(t2, 'python.cmd'), 'utf8')).toContain(`"${c2}" python -- %*`)
+    expect(await readFile(join(t2, 'python3.cmd'), 'utf8')).toContain(`"${c2}" python -- %*`)
+    expect(await readFile(join(t2, 'ffmpeg.cmd'), 'utf8')).toContain(`"${c2}" ffmpeg -- %*`)
+    expect(await readFile(join(t2, 'cp.cmd'), 'utf8')).toContain(`"${c2}" cp -- %*`)
   })
   it('builds env without touching credentials', () => {
     const base = { PATH: '/usr/bin', ANTHROPIC_API_KEY: 'mine', HOME: '/h' }
     const env = buildEnv('/w', { claude: 'c', electron: '/e', python: '/p', ffmpeg: '/f', chromium: '/ch', nodePath: '/nm' }, base, ':')
-    expect(env.PATH).toBe(join('/w', 'bin') + ':/usr/bin')
+    expect(env.PATH).toBe(toolsDir('/w') + ':/usr/bin')
     expect(env).toMatchObject({ DEMO_STUDIO: '1', DS_WORKDIR: '/w', DS_NODE: '/e', DS_PYTHON: '/p', DS_FFMPEG: '/f', DS_CHROMIUM: '/ch', NODE_PATH: '/nm', ANTHROPIC_API_KEY: 'mine' })
     const e2 = buildEnv('/w', { claude: 'c', electron: '/e' }, { PATH: 'x' }, ':')
     expect(e2.DS_PYTHON).toBeUndefined(); expect(e2.NODE_PATH).toBeUndefined(); expect(e2.PLAYWRIGHT_BROWSERS_PATH).toBeUndefined()
@@ -142,9 +159,10 @@ describe('workdir', () => {
     const { base, skill } = await sk()
     const wd = await prepareWorkdir(job(), skill, join(base, 'jobs'),
       { claude: 'c', electron: 'C:\\E\\app.exe', python: 'C:\\P\\python.exe' }, undefined, 'win32')
-    expect(await readFile(join(wd, 'bin/node'), 'utf8')).toBe('#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "C:/E/app.exe" "$@"')
-    expect(await readFile(join(wd, 'bin/python3'), 'utf8')).toBe('#!/bin/sh\nexec "C:/P/python.exe" "$@"')
-    expect(await readFile(join(wd, 'bin/node.cmd'), 'utf8')).toContain('"C:\\E\\app.exe" %*')
+    const t = toolsDir(wd)
+    expect(await readFile(join(t, 'node'), 'utf8')).toMatch(/^#!\/bin\/sh\nNODE_OPTIONS= ELECTRON_RUN_AS_NODE=1 exec "C:\/E\/app\.exe" "[^"\\]+" "[^"\\]+" node -- "\$@"$/)
+    expect(await readFile(join(t, 'python3'), 'utf8')).toMatch(/ python -- "\$@"$/)
+    expect(await readFile(join(t, 'node.cmd'), 'utf8')).toContain('"C:\\E\\app.exe" ')
   })
   it('rejects unsafe shim targets', async () => {
     const { base, skill } = await sk()
@@ -159,7 +177,7 @@ describe('workdir', () => {
   it('replaces existing Path key case-insensitively on win32', () => {
     const env = buildEnv('C:\\w', { claude: 'c', electron: 'e' }, { Path: 'C:\\x' }, ';')
     expect(Object.keys(env).filter(k => k.toLowerCase() === 'path')).toEqual(['Path'])
-    expect(env.Path).toBe(join('C:\\w', 'bin') + ';C:\\x')
+    expect(env.Path).toBe(toolsDir('C:\\w') + ';C:\\x')
   })
   it('uses the workdir of workdirOf (revise) and rejects a non-uuid workdirOf', async () => {
     const { base, skill } = await sk()

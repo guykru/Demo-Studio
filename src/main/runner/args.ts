@@ -2,14 +2,19 @@ import { basename } from 'node:path'
 import type { Job } from '../../shared/types'
 
 /**
- * Tools the build may use without a prompt. `Agent` runs subagents (parallel fact-check, see the skill's
- * DESKTOP.md); Claude Code before v2.1.63 called it `Task`, which newer versions still accept as an alias.
+ * What the build may do without a prompt (a prompt nobody answers is a denial).
+ * - Reading and editing files inside the job folder needs no rule: reads there are free and `acceptEdits` covers
+ *   the edits. The bare names `Read`, `Edit`, `Write` are left out on purpose: they would allow every file on disk.
+ * - `node`, `python`, `ffmpeg`, `cp`, `mkdir` are the guarded shims on PATH (runner/guard.cjs): they only run the
+ *   skill's own scripts and only touch the job folder, whatever arguments Claude passes.
+ * - `Agent` runs subagents (parallel fact-check, see the skill's DESKTOP.md); Claude Code before v2.1.63 called
+ *   it `Task`, which newer versions still accept as an alias.
  */
+export const ALLOWED =
+  'WebFetch,WebSearch,Agent,Task,Bash(node *),Bash(python *),Bash(python3 *),Bash(ffmpeg *),Bash(cp *),Bash(mkdir *)'
+
 /** Model alias for builds: Sonnet is about twice as fast as Opus for this workload (owner's choice, 05.12.2026). */
 export const BUILD_MODEL = 'sonnet'
-
-export const ALLOWED =
-  'Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,Agent,Task,Bash(node *),Bash(python *),Bash(python3 *),Bash(ffmpeg *),Bash(ls *),Bash(mkdir *),Bash(cp *)'
 
 /** Base name of a video path, independent of the host platform's separator. */
 export function inputBasename(p: string): string {

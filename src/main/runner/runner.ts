@@ -9,7 +9,7 @@ import type { LibraryStore } from '../library/store'
 import { advanceStageTimes, closeStageTimes } from '../../shared/stage-times'
 import { buildClaudeArgs } from './args'
 import { AUTH_RE, LIMIT_RE, mapResult, parseStreamLine, type StreamEvent } from './stream'
-import { buildEnv, prepareWorkdir } from './workdir'
+import { buildEnv, claudeLaunch, prepareWorkdir } from './workdir'
 import type { RuntimePaths } from './runtime-types'
 
 export type { RuntimePaths } from './runtime-types'
@@ -155,8 +155,9 @@ export class ClaudeRunner extends EventEmitter {
     const { queue, runtime } = this.opts
     const id = run.job.id
     const sp = this.opts.spawn ?? nodeSpawn
-    const child = sp(runtime.claude, buildClaudeArgs(run.job, { permissionPrompts: runtime.permissionPrompts === true }), {
-      cwd: wd, env: buildEnv(wd, runtime, process.env), shell: false,
+    const launch = await claudeLaunch(runtime.claude, runtime, process.env, this.platform)
+    const child = sp(launch.cmd, [...launch.pre, ...buildClaudeArgs(run.job, { permissionPrompts: runtime.permissionPrompts === true })], {
+      cwd: wd, env: { ...buildEnv(wd, runtime, process.env), ...launch.env }, shell: false,
       detached: this.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     })
     run.child = child
