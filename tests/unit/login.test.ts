@@ -73,6 +73,12 @@ describe('cheapLoginCheck', () => {
     expect(r).toBe(true)
     expect(probe).toHaveBeenCalledTimes(1)
   })
+  it('falls back to the probe when the unknown-command complaint is on stderr', async () => {
+    const probe = vi.fn(async () => true as const)
+    const exec: Exec = async (_c, _a, o) => { o.onLine?.("error: unknown command 'auth'"); return { code: 1, stdout: '' } }
+    expect(await cheapLoginCheck({ claude: '/c', authStatus: true, exec, probe })).toBe(true)
+    expect(probe).toHaveBeenCalledTimes(1)
+  })
   it('reports missing without a claude binary', async () => {
     expect(await cheapLoginCheck({ claude: '', authStatus: true, exec: execWith({ code: 0 }), probe: async () => true })).toBe('missing')
   })

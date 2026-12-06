@@ -64,7 +64,8 @@ function validateInput(raw: unknown): { ok: true; input: JobInput } | { ok: fals
   const v = validateSource(text)
   if (!v.ok) return fail(v.reason)
   if (v.source.kind !== src.kind) return fail('not_url')
-  if (typeof r['language'] !== 'string' || !r['language']) return fail('bad_language')
+  // The language goes into the prompt as one line: a short plain name or code only.
+  if (typeof r['language'] !== 'string' || !/^[\p{L}][\p{L} -]{0,39}$/u.test(r['language'])) return fail('bad_language')
   if (typeof r['audience'] !== 'string' || !AUDIENCES.includes(r['audience'])) return fail('bad_audience')
   const input: JobInput = { source: v.source, language: r['language'], audience: r['audience'] as JobInput['audience'] }
   if (typeof r['note'] === 'string' && r['note']) input.note = r['note'].slice(0, 2000)

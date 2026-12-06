@@ -8,7 +8,7 @@ import type { JobQueue } from '../queue/queue'
 import type { LibraryStore } from '../library/store'
 import { advanceStageTimes, closeStageTimes } from '../../shared/stage-times'
 import { buildClaudeArgs } from './args'
-import { mapResult, parseStreamLine, type StreamEvent } from './stream'
+import { AUTH_RE, LIMIT_RE, mapResult, parseStreamLine, type StreamEvent } from './stream'
 import { buildEnv, prepareWorkdir } from './workdir'
 import type { RuntimePaths } from './runtime-types'
 
@@ -137,6 +137,13 @@ export class ClaudeRunner extends EventEmitter {
       await this.finish(run, 'done', undefined, meta.id)
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e)
+      // Some Claude Code versions end a turn that hit the usage limit (or lost the login) as a normal result whose
+      // whole text is that notice. Nothing was built then: pause instead of reporting a failed build.
+      const said = (result?.text ?? '').trim()
+      if (m === 'no_demo' && said.length <= 300) {
+        if (LIMIT_RE.test(said)) return void this.finish(run, 'paused_limit', trimErr(said))
+        if (AUTH_RE.test(said)) return void this.finish(run, 'needs_login', trimErr(said))
+      }
       await this.finish(run, 'failed', m === 'tests_failed' ? 'Tests der Demo nicht bestanden' : m === 'no_demo' ? 'Keine Demo erzeugt' : trimErr(m))
     }
   }

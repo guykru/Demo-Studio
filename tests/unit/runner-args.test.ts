@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtemp, readFile, stat, writeFile, mkdir } from 'node:fs/promises'
+import { mkdtemp, readFile, stat, writeFile, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildClaudeArgs, ALLOWED } from '../../src/main/runner/args'
@@ -82,6 +82,21 @@ describe('workdir', () => {
     expect(await readFile(join(wd, 'bin/python3'), 'utf8')).toContain('exec "/usr/bin/python3" "$@"')
     expect(await readFile(join(wd, 'bin/python'), 'utf8')).toContain('exec "/usr/bin/python3" "$@"')
     expect(await readFile(join(wd, 'bin/ffmpeg'), 'utf8')).toContain('exec "/usr/bin/ffmpeg" "$@"')
+  })
+  it('a revise still works when the original video file and the report are gone', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'wd-'))
+    const skill = join(base, 'skill'); await mkdir(skill); await writeFile(join(skill, 'SKILL.md'), 's')
+    const video = join(base, 'v.mp4'); await writeFile(video, 'vid')
+    const lib = join(base, 'lib'); await mkdir(join(lib, D1), { recursive: true }); await writeFile(join(lib, D1, 'demo.html'), 'H')
+    const rt = { claude: '/c', electron: '/e' }
+    const first = job({}, { source: { kind: 'file', path: video } })
+    const wd = await prepareWorkdir(first, skill, join(base, 'jobs'), rt, lib, 'linux')
+    await rm(video)
+    await expect(prepareWorkdir(first, skill, join(base, 'jobs'), rt, lib, 'linux')).rejects.toThrow() // a new build needs the file
+    const rev = job({}, { source: { kind: 'file', path: video }, reviseDemoId: D1, reviseText: 't' })
+    expect(await prepareWorkdir(rev, skill, join(base, 'jobs'), rt, lib, 'linux')).toBe(wd)
+    expect(await readFile(join(wd, 'input/v.mp4'), 'utf8')).toBe('vid')
+    expect(await readFile(join(wd, 'output/demo.html'), 'utf8')).toBe('H')
   })
   // Mode bits are POSIX-only (chmod cannot set an exec bit on Windows); there Git Bash runs the
   // shebang shims without one and cmd uses the .cmd shims (see the win32 shim tests).

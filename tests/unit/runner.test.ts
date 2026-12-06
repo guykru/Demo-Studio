@@ -103,6 +103,12 @@ describe('ClaudeRunner', () => {
     expect(r).toMatchObject({ state: 'failed', error: 'Keine Demo erzeugt' })
     expect(get(job).error).toBe('Keine Demo erzeugt')
   })
+  it('a limit notice reported as a normal result without a demo pauses instead of failing', async () => {
+    clear(); withEnv({ FAKE_FIXTURE: fixture('limit-as-success') })
+    const job = add(); const f = finished(runner); runner.start(job)
+    expect(await f).toMatchObject({ state: 'paused_limit' })
+    expect(get(job).state).toBe('paused_limit')
+  })
   it('failing tests → failed with test message', async () => {
     clear(); withEnv({ FAKE_FIXTURE: fixture('ok'), FAKE_WRITE_OUTPUT: 'bad' })
     const job = add(); const f = finished(runner); runner.start(job)

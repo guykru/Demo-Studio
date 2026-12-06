@@ -39,6 +39,12 @@ describe('mapResult', () => {
     expect(mapResult(fx('error'))).toBe('failed')
     expect(mapResult([])).toBe('failed')
   })
+  it('knows the newer limit wordings', () => {
+    for (const text of ["You've hit your session limit · resets 3pm", 'Claude AI usage limit reached|1765000000', '5-hour limit reached ∙ resets 2am', "You've reached your weekly limit"]) {
+      expect(mapResult([{ type: 'result', ok: false, text }])).toBe('paused_limit')
+    }
+    expect(mapResult([{ type: 'result', ok: false, text: 'The video has no time limit.' }])).toBe('failed')
+  })
   it('does not apply login/limit regexes to successful results', () => {
     expect(mapResult([{ type: 'result', ok: true, text: 'Demo zu SAML-Authentication und Rate Limit fertig' }])).toBe('done')
     expect(mapResult([{ type: 'retry', error: 'authentication_failed' }, { type: 'result', ok: true, text: 'x' }])).toBe('needs_login')
