@@ -1,7 +1,7 @@
 {
   "name": "demo-studio",
   "productName": "Demo Studio",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Turns product videos into click-through demos",
   "private": true,
   "type": "module",
