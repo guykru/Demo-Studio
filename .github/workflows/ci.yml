@@ -23,10 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS tests run on an Intel runner: GitHub's Apple Silicon runners are often not available for hours, and a
-        # job that never gets a runner is cancelled, which `continue-on-error` does not cover (the run turns red and
-        # sends a failure mail). Apple Silicon is still covered by the packaged-app smoke test of every release build.
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        # macOS tests run on Apple Silicon, like the Macs the app is mostly used on. (On 07.12.2026 GitHub had no Apple
+        # Silicon runners for a day; during such an outage this job is cancelled and the run turns red.)
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
       HAS_SKILL_KEY: ${{ secrets.SKILL_DEPLOY_KEY != '' }}
@@ -171,6 +170,12 @@ jobs:
           # The three matrix jobs share one release, a draft until all installers are attached: whoever is first creates it.
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Demo Studio $TAG" --notes "Installation: siehe README, Abschnitt Installation." --verify-tag || gh release view "$TAG" >/dev/null
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "true" ]; then
+            # Another job of this run attached the last missing installer first and published the release. When this
+            # installer is already in it, that is the normal end of a re-build; only a missing one is an error.
+            NAME=$(basename ${{ matrix.installer }} | tr ' ' '.')
+            if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qxF "$NAME"; then
+              echo "::notice::$TAG ist schon veröffentlicht und enthält $NAME: nichts zu tun."; exit 0
+            fi
             echo "::error::Das Release $TAG ist schon veröffentlicht. Einem veröffentlichten Release wird nichts mehr angehängt: bitte eine neue Version freigeben."; exit 1
           fi
           gh release upload "$TAG" ${{ matrix.installer }} --clobber
